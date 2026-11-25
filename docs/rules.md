@@ -719,20 +719,30 @@ A zlib stream is amber too. That is what PHP's `gzcompress` writes: `78`, then `
 or `da` by compression level (594 streams of levels -1 to 9 checked on PHP 8.4, 2026-11-24, held
 no other pair). Data packed and then kept as text in a row deserves a look at the code that
 reads it back. Some honest text is zlib on purpose: a link to the Mermaid live editor in a post
-carries its diagram as `pako:` and zlib at level 9, and gets this finding too.
+carries its diagram as `pako:` and zlib at level 9, and can get this finding too.
 
-Two bytes alone are a weak mark. Random base64 carries them once in 16,384 runs, and since
-WordPress 6.8 every password hash ends in such a run of random letters, one per account. Judged by
-the two bytes, a million random hashes gave 36 findings (2026-11-25), so a shop with 10,000
-customer accounts would have got this finding about one time in three. So the head is also
-unpacked as deflate, by the same inflater that unpacks a `.sql.gz`, as far as the head reaches,
-and only a head that unpacks without breaking is named. Random bytes break deflate within a few
-bytes. Behind the two bytes, none of 400,000 random heads of 576 bytes unpacked cleanly, and 632
-of 400,000 heads of 39 bytes, a hash's length, did. With the trial, a million random hashes and a
-million random 120-byte rows gave no finding. Each candidate costs a trial: a dump built of
-32-letter runs that all start like zlib read 4.2 times slower than plain rows in Node.
+Two bytes alone are a weak mark. Random base64 carries them once in 16,384 runs. Since WordPress
+6.8 a password hash, rehashed at its user's next login, ends in 53 random characters that the
+scanner often reads as one base64 run, one per account. Judged by the two bytes, the rule named 33
+of a million random hashes (2026-11-25), so a shop with 10,000 accounts on the new hashes would
+have got this finding a bit over one time in four. So the 64 bytes behind the two are also
+unpacked as deflate, by the same inflater that unpacks a `.sql.gz`, and only what unpacks
+without breaking is named. A stream whose last block ends inside those bytes counts whatever
+follows it, because PHP's `gzuncompress` reads such a string with bytes glued behind it. Random
+bytes mostly break deflate within a few bytes: 20,680 of 4,000,000 random 64-byte heads unpacked
+cleanly, so a random run that long is named about once in 3 million. A million random hashes and a million
+random 120-byte rows gave no finding (2026-11-25).
 
-The scanner unpacks only that head, so it cannot say what the data holds. `gzdeflate` writes no
+Each candidate costs a trial unpacking, so a dump gets 1,024 of them, and none once its zlib
+finding is named. An honest dump has a candidate once in some 16,384 runs, so it would need about
+17 million base64 runs to use them up. A dump that runs out gets a line under "Not checked": zlib
+data in the rest of it was not looked for. On the costliest shapes a second review built against
+the trial, a dump read 1.5 to 5.1 times slower than plain rows in Node; the one shape that never
+gives a finding spends the whole budget in well under a tenth of a second, and 8 MB of it read
+about 6 times slower than plain rows (2026-11-25). Without these bounds the same shapes cost up to 550 times plain rows, and 120 KB of
+them in a zip stalled a scan in WebKit.
+
+The scanner unpacks only those 64 bytes, so it cannot say what the data holds. `gzdeflate` writes no
 mark at all, so data it packed is not told. A zlib string in a PHP file gets no finding of its
 own. There the PHP checks look for the call: `gzuncompress` with `base64_decode` right inside it,
 or its result handed to `eval`. Split over variables, the call is not caught (see the full list

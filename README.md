@@ -80,8 +80,8 @@ and fails if the marker shows up in any request
 - Server settings in `.htaccess`, `.user.ini` and `php.ini`: a picture handed to PHP or run
   as a program, a file prepended to every request, server-side includes switched on, redirects
   to other hosts. ([details](docs/rules.md#server-settings))
-- The database dump: `eval` of `base64_decode`, a program, PHP or an archive kept in a row as
-  base64 text, PHP kept by snippet plugins, scripts loaded from other hosts, text written for an
+- The database dump: `eval` of `base64_decode`, a program, PHP, an archive or zlib data (what
+  PHP's `gzcompress` writes) kept in a row as base64 text, PHP kept by snippet plugins, scripts loaded from other hosts, text written for an
   AI assistant that reads the copy. A `.sql` file is read as it is, a `.sql.gz` and
   UpdraftPlus's `-db.gz` are unpacked on the way, every gzip member of the latter and not only
   the first. A dump dropped on the page by itself gets the same checks, except whether its active
@@ -132,7 +132,10 @@ ones.
   are listed for you to read. The list stops at 300 files and counts the rest, so a copy with
   more has to be read in its folders.
 - Most of what a database can hide: administrator accounts added by hand, scheduled tasks, code
-  kept in a row compressed or encrypted before its base64, or PHP without `<?php`. A dump
+  kept in a row encrypted or packed with `gzdeflate` before its base64, or PHP without `<?php`.
+  zlib data is named after its first 64 bytes unpack, but what it holds is not read. A dump
+  built with more than 1,024 runs that look like zlib and do not unpack gets the rest of it
+  unchecked for zlib, and says so. A dump
   packed any other way than gzip is not read: inside a zip (`.sql.zip`) it is only named, and
   `.sql.bz2` or UpdraftPlus's encrypted `.gz.crypt` is not opened.
 - Code WordPress loads by itself from folders that `wp-config.php` moves elsewhere

@@ -139,6 +139,7 @@ FINDING_ROWS = {
 
 CONFIG_RULES = "scanner/config-rules.js"
 DATABASE = "scanner/database.js"
+GUNZIP = "scanner/gunzip.js"
 TABLE_TEST = "test_database.py::test_a_file_kept_as_base64_is_named_with_its_table"
 CUT_TEST = "test_database.py::test_a_dump_cut_anywhere_reads_the_same"
 NO_TABLE_TEST = "test_database.py::test_a_row_outside_an_insert_names_no_table"
@@ -160,6 +161,65 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
         "archive kept as base64 in a row not told", DATABASE,
         "return packed === null ? null : { rule: 'db.encoded_archive', what: packed.kind };", "return null;",
         (sample("database_encoded_archive"),),
+    ),
+    Mutation(
+        "zlib kept as base64 in a row not told", DATABASE,
+        "return unpacksAsDeflate(deflate, TRIAL_LIMIT_BYTES) ? { rule: ZLIB_RULE } : null;", "return null;",
+        (sample("database_encoded_compressed_default"),),
+    ),
+    *(
+        Mutation(f"zlib level byte {entry.strip(', ')} not known", DATABASE, entry, "", (sample(f"database_encoded_compressed_{label}"),))
+        for entry, label in (("0x01, ", "fastest"), ("0x5e, ", "fast"), ("0x9c, ", "default"), (", 0xda", "best"))
+    ),
+    Mutation("any first byte taken for zlib's", DATABASE, "decoded.charCodeAt(0) === ZLIB_WINDOW_BYTE", "true", (sample("database_compressed_lookalikes"),)),
+    Mutation("any second byte taken for a level byte", DATABASE, "ZLIB_LEVEL_BYTES.has(decoded.charCodeAt(1))", "true", (sample("database_compressed_lookalikes"),)),
+    Mutation(
+        "bytes behind a zlib header not unpacked", DATABASE,
+        "return unpacksAsDeflate(deflate, TRIAL_LIMIT_BYTES) ? { rule: ZLIB_RULE } : null;", "return { rule: ZLIB_RULE };",
+        (sample("database_compressed_lookalikes"),),
+    ),
+    Mutation(
+        "the zlib header unpacked as deflate", DATABASE, "bytesOf(decoded).subarray(ZLIB_HEADER_BYTES, ZLIB_HEADER_BYTES + TRIAL_INPUT_BYTES)",
+        "bytesOf(decoded).subarray(0, TRIAL_INPUT_BYTES)", (sample("database_encoded_compressed_default"),),
+    ),
+    Mutation(
+        "a stream that unpacks to its end refused", GUNZIP, "return outcome.state !== 'damaged' || outcome.lastBlockEnded;",
+        "return outcome.state === 'too_large';", (sample("database_encoded_compressed_default"), sample("database_encoded_compressed_stored_block")),
+    ),
+    Mutation(
+        "a stream with bytes glued behind it refused", GUNZIP, " || outcome.lastBlockEnded;", ";",
+        (sample("database_encoded_compressed_with_tail"),),
+    ),
+    Mutation(
+        "any block's end taken for the last one's", GUNZIP, "lastBlockEnded ||= isFinalBlock;", "lastBlockEnded = true;",
+        (sample("database_compressed_lookalikes"),),
+    ),
+    Mutation(
+        "a trial's matches reach back before its start", GUNZIP, "  window: new Uint8Array(0),\n", "  window: new Uint8Array(WINDOW_BYTES),\n",
+        (sample("database_compressed_lookalikes"),),
+    ),
+    Mutation(
+        "zlib judged over PHP", DATABASE,
+        "if (file === null && isZlibCandidate(decoded, reading.found)) {", "if (isZlibCandidate(decoded, reading.found)) {",
+        (sample("database_encoded_code_stored_by_zlib"),),
+    ),
+    Mutation(
+        "trials go on after the zlib finding", DATABASE, "!found.encodedFiles.has(ZLIB_RULE)\n  && ", "",
+        (sample("database_encoded_compressed_named_once"),),
+    ),
+    Mutation(
+        "no budget for zlib trials", DATABASE,
+        "  if (trialsSpent === ZLIB_TRIAL_BUDGET) return { rule: ZLIB_UNCHECKED_RULE, trials: ZLIB_TRIAL_BUDGET };\n", "",
+        (sample("database_compressed_budget_spent"), "test_database.py::test_dump_baits_cost_about_what_their_size_costs"),
+    ),
+    Mutation(
+        "zlib trials not counted", DATABASE, "    reading.found.zlibTrials = Math.min(reading.found.zlibTrials + 1, ZLIB_TRIAL_BUDGET);\n", "",
+        (sample("database_compressed_budget_spent"),),
+    ),
+    Mutation("the trial budget one too large", DATABASE, "const ZLIB_TRIAL_BUDGET = 1024;", "const ZLIB_TRIAL_BUDGET = 1025;", (sample("database_compressed_budget_spent"),)),
+    Mutation(
+        "the whole head unpacked", DATABASE, "ZLIB_HEADER_BYTES + TRIAL_INPUT_BYTES)", "decoded.length)",
+        ("test_database.py::test_dump_baits_cost_about_what_their_size_costs",),
     ),
     Mutation("escaped r not a line break", DATABASE, "code === 0x6e || code === 0x72", "code === 0x6e", (sample("database_encoded_program_in_lines"),)),
     Mutation("escaped n not a line break", DATABASE, "code === 0x6e || code === 0x72", "code === 0x72", (sample("database_encoded_program_in_lines"),)),
@@ -1135,7 +1195,6 @@ IMAGE_ROWS = {
     "avif_or_heic": "  { kind: 'avif_or_heic', offset: 4, bytes: [0x66, 0x74, 0x79, 0x70] },\n",
 }
 
-GUNZIP = "scanner/gunzip.js"
 
 
 def unpacked(label: str) -> str:

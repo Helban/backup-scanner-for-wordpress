@@ -513,6 +513,15 @@ const FINDING_TEXT = new Map([
   ['db.encoded_archive', (params) => (
     `${encodedRow(params)} leży archiwum ${ARCHIVE_KINDS.get(params.get('what')) ?? 'nieznanego rodzaju'} zapisane jako tekst base64. ${PACKED_ARCHIVE_NOTE}`
   )],
+  ['db.encoded_compressed', (params) => (
+    `${encodedRow(params)} leży tekst base64, a po zdekodowaniu wychodzą z niego dane spakowane w formacie zlib, `
+    + 'tak jak pakuje je funkcja gzcompress w PHP. Skaner rozpakował tylko początek, żeby rozpoznać format, '
+    + 'więc zawartości nie sprawdził. Poszukaj kodu, który go odczytuje.'
+  )],
+  ['db.compressed_not_checked', (params) => (
+    `Ciągów base64, które zaczynają się jak dane zlib, a nie dają się rozpakować, jest za dużo (${formatCount(params.get('trials') ?? 0)}). `
+    + 'Skaner przestał je sprawdzać, więc w dalszej części zrzutu danych zlib nie szukał.'
+  )],
   ['db.snippet_rows', () => 'W bazie są zapisane snippety kodu, które strona wykonuje jako PHP. Przeczytaj każdy, zanim uruchomisz kopię.'],
   ['db.snippet_plugin_active', (params) => {
     // The slugs of the active snippet plugins, joined with ", ".

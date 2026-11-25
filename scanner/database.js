@@ -4,7 +4,8 @@
 // this module looks for is what this scanner's private prototype looked for in the dump:
 //   eval of base64_decode stored anywhere, the classic hidden PHP in options or posts;
 //   a file kept in a row as base64 text (a program, PHP code, an archive), told by its first
-//     bytes once decoded, the way php-rules.js judges such a string in a PHP file;
+//     bytes once decoded, the way php-rules.js judges such a string in a PHP file, and zlib data
+//     (PHP's gzcompress), told by its header and a trial unpacking of what follows;
 //   PHP kept by snippet plugins (WPCode rows, a Code Snippets table), which a clean file tree
 //     says nothing about;
 //   plugins the dump calls active whose folder the copy lacks (a partial export);
@@ -21,7 +22,7 @@
 import { ENCODED_MIN_LENGTH } from './code-rules.js';
 import { withoutWww } from './config-rules.js';
 import { DAMAGED, PROGRESS_INTERVAL_MS, streamWholeFile } from './entries.js';
-import { createGunzip } from './gunzip.js';
+import { createGunzip, unpacksAsDeflate } from './gunzip.js';
 import { bytesOf, decodeBase64, packedFileIn } from './php-rules.js';
 import { holdsPhpOpenTag } from './signatures.js';
 import { LONGEST_INSTRUCTION, findInstruction } from './text-rules.js';
@@ -90,6 +91,29 @@ const TABLE_NAME = /^[A-Za-z0-9_$]{1,64}$/;
 // The breaks of a run taken out before decoding; the backslashes of \/ go with the other
 // characters base64_decode skips.
 const ESCAPED_BREAK = /\\+[nr]/g;
+// A zlib stream, what PHP's gzcompress writes (RFC 1950): deflate with a 32 KB window, then the
+// second byte zlib writes for its four groups of compression levels. Only in rows: in a PHP file
+// the same mark would turn a random string in always-loaded code red, and the PHP checks read
+// gzuncompress of base64_decode as a shape there. Two bytes are weak: random base64 has them
+// once in 16,384 runs, and a WordPress 6.8 password hash is such a run, one per account. So the
+// start of what follows is also unpacked; random bytes break deflate within a few bytes. Only
+// TRIAL_INPUT_BYTES of it: a dump built of runs whose every head unpacks far (dynamic blocks with
+// wide tables, matches that grow the output) cost up to 550 times plain rows with the whole
+// 576-byte head (second review 2026-11-25, H1), and stalled the scan in WebKit.
+const ZLIB_RULE = 'db.encoded_compressed';
+const ZLIB_UNCHECKED_RULE = 'db.compressed_not_checked';
+// An honest dump has a candidate once in some 16,384 base64 runs, so this many is a dump built
+// against the trial. Spent on the costliest candidate measured (32 letters of 15-bit code tables
+// and a broken block), 4,096 trials took about 0.25 s in Node and more in WebKit, where 8 MB of that
+// candidate read 15.6 times slower than plain rows (2026-11-25); hence a quarter of that.
+const ZLIB_TRIAL_BUDGET = 1024;
+const ZLIB_WINDOW_BYTE = 0x78;
+const ZLIB_LEVEL_BYTES = new Set([0x01, 0x5e, 0x9c, 0xda]);
+const ZLIB_HEADER_BYTES = 2;
+const TRIAL_INPUT_BYTES = 64;
+// 64 bytes are 512 bits; a match of 258 bytes takes at least 2 bits with dynamic codes, so the
+// trial unpacks under 66 KB, and a trial that passes the limit counts as unpacked.
+const TRIAL_LIMIT_BYTES = 64 * 1024;
 
 // mysqldump's .sql, the same packed with gzip, and the database file of UpdraftPlus,
 // backup_<date>-<site>-db.gz (-db1.gz and on for further databases; its backup.php).
@@ -202,6 +226,8 @@ export const createDumpReader = () => {
     evalOfDecoded: false,
     // Rule -> { what, table } of the first file of that kind found as base64 text.
     encodedFiles: new Map(),
+    // Trial unpackings spent on zlib candidates (noteEncodedFile), never more than the budget.
+    zlibTrials: 0,
     snippetRows: false,
     activePlugins: new Set(),
     scriptHosts: new Set(),
@@ -355,7 +381,12 @@ const judgeStretch = (reading, start) => {
 
 const noteEncodedFile = (reading, runStart, head) => {
   if (head.letters < ENCODED_MIN_LENGTH) return;
-  const file = encodedFileIn(reading.text.slice(head.start, head.end).replace(ESCAPED_BREAK, ''));
+  const decoded = decodeBase64(reading.text.slice(head.start, head.end).replace(ESCAPED_BREAK, ''));
+  let file = encodedFileIn(decoded);
+  if (file === null && isZlibCandidate(decoded, reading.found)) {
+    file = zlibFileIn(decoded, reading.found.zlibTrials);
+    reading.found.zlibTrials = Math.min(reading.found.zlibTrials + 1, ZLIB_TRIAL_BUDGET);
+  }
   if (file === null || reading.found.encodedFiles.has(file.rule)) return;
   const { rule, ...params } = file;
   reading.found.encodedFiles.set(rule, { ...params, table: tableOfLine(reading, lineStartOf(reading.text, runStart)) });
@@ -421,12 +452,28 @@ const escapeLength = (text, at) => {
 
 // The judgment of a base64 string in a PHP file (php-rules.js), reused: a program by its full
 // header, PHP by its open tag, an archive by its first bytes in a head long enough to be one.
-const encodedFileIn = (letters) => {
-  const decoded = decodeBase64(letters);
+const encodedFileIn = (decoded) => {
   const packed = packedFileIn(decoded);
   if (packed?.signal === 'encoded_program') return { rule: 'db.encoded_program', what: packed.kind };
   if (holdsPhpOpenTag(bytesOf(decoded))) return { rule: 'db.encoded_code' };
   return packed === null ? null : { rule: 'db.encoded_archive', what: packed.kind };
+};
+
+// For rows only, a zlib stream, judged after the rest: gzcompress at level 0 stores the text as it
+// is, so its <?php stays readable and the finding can say it is code. A candidate costs a trial
+// unpacking, so a dump gets ZLIB_TRIAL_BUDGET of them (counted in noteEncodedFile) and none once
+// its zlib finding is named (it is named once per dump anyway). A dump that runs out is told so
+// under "Not checked".
+const isZlibCandidate = (decoded, found) => (
+  !found.encodedFiles.has(ZLIB_RULE)
+  && decoded.charCodeAt(0) === ZLIB_WINDOW_BYTE
+  && ZLIB_LEVEL_BYTES.has(decoded.charCodeAt(1))
+);
+
+const zlibFileIn = (decoded, trialsSpent) => {
+  if (trialsSpent === ZLIB_TRIAL_BUDGET) return { rule: ZLIB_UNCHECKED_RULE, trials: ZLIB_TRIAL_BUDGET };
+  const deflate = bytesOf(decoded).subarray(ZLIB_HEADER_BYTES, ZLIB_HEADER_BYTES + TRIAL_INPUT_BYTES);
+  return unpacksAsDeflate(deflate, TRIAL_LIMIT_BYTES) ? { rule: ZLIB_RULE } : null;
 };
 
 const lineStartOf = (text, at) => (at <= 0 ? 0 : text.lastIndexOf('\n', at - 1) + 1);

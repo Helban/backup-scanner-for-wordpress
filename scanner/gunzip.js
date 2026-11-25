@@ -116,9 +116,41 @@ const FAILED = 4;
 // the last 32 KB of output: a point taken there restarts the unpacking in the middle of a file.
 const RESUMABLE_STATES = new Set([HEADER, BLOCK, STORED, CODES]);
 
+// A point at the first block of a bare deflate stream with nothing before it: `from` this point
+// reads zlib's data behind its two header bytes. Such a stream ends in zlib's 4-byte checksum, not
+// gzip's 8-byte trailer, so whatever follows its last block is read as a gzip trailer and fails.
+const DEFLATE_STREAM_START = Object.freeze({
+  inputOffset: 0,
+  outputOffset: 0,
+  state: BLOCK,
+  bitBuffer: 0,
+  bitCount: 0,
+  window: new Uint8Array(0),
+  codeLengths: null,
+  isFinalBlock: false,
+  storedLeft: 0,
+  memberCrc: 0,
+  memberBytes: 0,
+  members: 0,
+});
+
+// Whether `deflateBytes`, the start of a bare deflate stream, unpacks without breaking as far as
+// it reaches (or up to `limitBytes` out). A stream whose last block ends inside them counts as
+// unpacked whatever follows it: PHP's gzuncompress reads such a string with bytes glued behind it
+// (second review 2026-11-25, M1). How many trials a dump gets is the caller's to bound
+// (database.js ZLIB_TRIAL_BUDGET): each one takes a fresh window.
+export const unpacksAsDeflate = (deflateBytes, limitBytes) => {
+  const trial = createGunzip({ onBytes: ignoreBytes, limitBytes, from: DEFLATE_STREAM_START });
+  trial.push(deflateBytes);
+  const outcome = trial.finish();
+  return outcome.state !== 'damaged' || outcome.lastBlockEnded;
+};
+
+const ignoreBytes = () => {};
+
 // `onBytes(view)` gets the unpacked bytes in order and must not keep the view: the buffer
 // behind it is written again. Unpacking stops once more than `limitBytes` came out.
-// finish() returns { state, members, bytes }, state one of:
+// finish() returns { state, members, bytes, lastBlockEnded }, state one of:
 //   ended     - every member was whole and its checksum right (zero bytes after a member are
 //               allowed, and a member after them is read, the way Python's gzip reads it)
 //   truncated - the data stops inside a member, or there was none
@@ -152,6 +184,8 @@ export const createGunzip = ({ onBytes, limitBytes, onPoint = null, pointEvery =
   let memberBytes = 0;
   let memberStart = 0;
   let isFinalBlock = false;
+  // Whether a member's last block ended at least once, whatever the trailer behind it held.
+  let lastBlockEnded = false;
   let storedLeft = 0;
   let literals = FIXED_LITERALS;
   let distances = FIXED_DISTANCES;
@@ -163,6 +197,11 @@ export const createGunzip = ({ onBytes, limitBytes, onPoint = null, pointEvery =
   const fail = (reason) => {
     failure = reason;
     state = OVER;
+  };
+
+  const endBlock = () => {
+    lastBlockEnded ||= isFinalBlock;
+    state = isFinalBlock ? TRAILER : BLOCK;
   };
 
   const emit = () => {
@@ -389,7 +428,7 @@ export const createGunzip = ({ onBytes, limitBytes, onPoint = null, pointEvery =
     }
     for (;;) {
       if (storedLeft === 0) {
-        state = isFinalBlock ? TRAILER : BLOCK;
+        endBlock();
         return true;
       }
       if (out >= fullAt) {
@@ -536,7 +575,7 @@ export const createGunzip = ({ onBytes, limitBytes, onPoint = null, pointEvery =
     if (stop === OUTPUT_FULL) {
       flush();
     } else if (stop === BLOCK_ENDED) {
-      state = isFinalBlock ? TRAILER : BLOCK;
+      endBlock();
     } else if (stop === FAILED) {
       fail('damaged');
     }
@@ -627,10 +666,10 @@ export const createGunzip = ({ onBytes, limitBytes, onPoint = null, pointEvery =
     },
     finish() {
       if (state !== OVER) run();
-      if (state === OVER) return { state: failure, members, bytes: emittedBytes };
+      if (state === OVER) return { state: failure, members, bytes: emittedBytes, lastBlockEnded };
       emit();
       const isWhole = (state === HEADER && at === input.length && members > 0) || state === PADDING;
-      return { state: isWhole ? 'ended' : 'truncated', members, bytes: emittedBytes };
+      return { state: isWhole ? 'ended' : 'truncated', members, bytes: emittedBytes, lastBlockEnded };
     },
   };
 };

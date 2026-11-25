@@ -38,6 +38,30 @@ TIME_THE_READER = """async ({ rows, bytes }) => {
   return milliseconds;
 }"""
 SLOW_BAITS = ["TVqQ" + "A" * 28 + " ", "\\" * 9 + "n"]
+# Every run of it starts like zlib (eJ is 78 9c), so each could cost a trial unpacking; the first
+# one is named, and the dump gets no more trials. It stays out of the growth test: a reader that
+# reads its text again for every piece (a mutation of that test) took minutes on its trials
+# before the small dump was done, when every run got a trial (2026-11-25).
+ZLIB_BAIT = "eJ" + "z" * 30 + " "
+# The second review's costliest shapes: a dynamic block of 2-bit matches (each run unpacks to KB),
+# and a header asking for 15-bit tables followed by a broken block (each run costs two tables and
+# never gives a finding). Without the stop after the first finding and the trial budget they cost
+# 80 and 143 times plain rows in Node (2026-11-25).
+# The long one asks for wide tables block after block and breaks after the first 64 bytes: it is
+# cheap only while the trial stops there.
+ZLIB_LONG_BAIT = (
+    "eJwE4IEAAAAAAID8XwMAIAAPBAAAAAAA5P8aAAABeCAAAAAAACD/1wAACMADAQAAAAAA+b8GAEAAHggAAAAAAMj/NQAAAvBA"
+    "AAAAAABA/q8BABCABwIAAAAAAPJ/DQCAADwQAAAAAACQ/2sAAATggQAAAAAAgPxfAwAgAA8EAAAAAADk/xoAAAF4IAAAAAAA"
+    "IP/XAAAIwAMBAAAAAAD5vwYAQAAeCAAAAAAAyP81AAAC8EAAAAAAAED+rwEAEIAHAgAAAAAA8n8NAIAAPBAAAAAAAJD/awAA"
+    "BOCBAAAAAACA/F8DACAADwQAAAAAAOT/GgAAAXggAAAAAAAg/9cAAAjAAwEAAAAAAPm/BgBAAB4IAAAAAADI/zUAAALwQAAA"
+    "AAAAQP6vAQAQgAcCAAAAAADyfw0AgAA8EAAAAAAAkP9rAAAE4IEAAAAAAID8XwMAIAAPBAAAAAAA5P8aAAABeCAAAAAAACD/"
+    "1wAACMADAQAAAAAA+b8GAEAAHggAAAAAAMj/NQAAAvBAAAAAAABA/q8BABCABwIAAAAAAPJ/DQCAADwQAAAAAACQ/2sAAATg"
+    "gQAAAAAAgPxfAwAgAA8EAAAAAADk/xoAAAF4IAAAAAAAIP/XAAAIwAMBAAAAAAD5vwYAQAAeCAAAAAAAyP81AAAC8EAAAAAA"
+    "AED+rwEAEIAHAgAAAAAA8n8NAIAAPBAAAAAAAJD/awAABOCBAAAAAACA/F8DACAADwQAAAAAAOT/GgCAAQAAAAAAAAAAAAAA "
+)
+ZLIB_COSTLY_BAITS = ["eJzswAEBAAAAQCD/VztSAQAAAAAAAAAA ", "eJwE4IEAAAAAAID8XwMAMAAAAAAAAAAA ", ZLIB_LONG_BAIT]
+# The slow baits may cost more than the others, but not without bound.
+SLOW_BAIT_SLOWDOWN_LIMIT = 12
 GROWTH_SMALL_BYTES = 4 * 1024 * 1024
 GROWTH_FACTOR = 4
 GROWTH_LIMIT = 6
@@ -184,9 +208,10 @@ def test_the_hosts_taken_as_the_site_are_shown(scan, page):
 def test_dump_baits_cost_about_what_their_size_costs(page, site_url):
     """Text built against the reader must not hold the scan."""
     page.goto(site_url)
-    timed = page.evaluate(TIME_THE_READER, {"rows": [PLAIN_ROW, *DUMP_BAITS], "bytes": BAIT_BYTES})
-    limit = timed[PLAIN_ROW] * BAIT_SLOWDOWN_LIMIT + BAIT_SLACK_MS
-    slow = {bait: round(timed[bait]) for bait in DUMP_BAITS if timed[bait] > limit}
+    slow_baits = [*SLOW_BAITS, ZLIB_BAIT, *ZLIB_COSTLY_BAITS]
+    timed = page.evaluate(TIME_THE_READER, {"rows": [PLAIN_ROW, *DUMP_BAITS, *slow_baits], "bytes": BAIT_BYTES})
+    multiples = {bait: BAIT_SLOWDOWN_LIMIT for bait in DUMP_BAITS} | {bait: SLOW_BAIT_SLOWDOWN_LIMIT for bait in slow_baits}
+    slow = {bait: round(timed[bait]) for bait, multiple in multiples.items() if timed[bait] > timed[PLAIN_ROW] * multiple + BAIT_SLACK_MS}
     assert slow == {}, f"plain rows {timed[PLAIN_ROW]:.0f} ms"
 
 

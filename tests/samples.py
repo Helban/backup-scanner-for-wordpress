@@ -836,6 +836,57 @@ def in_lines(text: bytes, line_break: bytes) -> bytes:
 DUMP_ENCODED_PROGRAM = b"INSERT INTO `wp_options` VALUES (40,'sample_cache','" + serialized_value(ROW_PROGRAM_TEXT) + b"','no');\n"
 DUMP_ENCODED_CODE = b"INSERT INTO `wp_postmeta` VALUES (41,7,'_sample_payload','" + ROW_PHP_TEXT + b"');\n"
 DUMP_ENCODED_ARCHIVE = b"INSERT INTO `wp_options` VALUES (42,'sample_package','" + ENCODED_ARCHIVE.encode() + b"','no');\n"
+# gzcompress output: zlib writes 78 01, 78 5e, 78 9c or 78 da by level, one sample per byte, each
+# a fixed-code block (type 01). Then one sample per other block type: words in an order that
+# repeats little get a dynamic block (10), level 0 a stored one (00).
+ZLIB_LEVELS = {"fastest": 1, "fast": 3, "default": 6, "best": 9}
+ZLIB_WORDS = b" ".join(b"w%d" % (index * 7919 % 1000) for index in range(400))
+ZLIB_STORED_TEXT = b"inert stored text. " * 8
+ZLIB_BLOCKS = {"dynamic": zlib.compress(ZLIB_WORDS, 6), "stored": zlib.compress(ZLIB_STORED_TEXT, 0)}
+
+
+def dump_kept_as_base64(stream: bytes) -> bytes:
+    return b"INSERT INTO `wp_options` VALUES (56,'sample_compressed','" + base64.b64encode(stream) + b"','no');\n"
+
+
+# Near misses, each with sound deflate behind it, so only the header check refuses them: the
+# window byte with a second byte zlib never writes, a level byte behind another first byte, and
+# 78 9c with random bytes behind it, which no inflater reads (seeded, so the sample never changes).
+ZLIB_BODY = zlib.compress(ZLIB_WORDS, 6)[2:]
+ZLIB_RANDOM_TAIL = random.Random(1950).randbytes(96)
+ZLIB_PADDING = bytes(28)
+
+
+def deflate_bits(bits: list[int]) -> bytes:
+    """Bits packed the way deflate packs them, the first one in the lowest bit of the first byte."""
+    packed = bytearray((len(bits) + 7) // 8)
+    for index, bit in enumerate(bits):
+        packed[index // 8] |= bit << (index % 8)
+    return bytes(packed)
+
+
+# Two more near misses that only the trial refuses. A last fixed-code block that opens with a match
+# one byte back, before any byte came out (header 1, 01; length code 257 as 0000001; distance code
+# 0 as 00000; end of block), and an open stored block of one byte followed by a reserved block type.
+ZLIB_MATCH_FIRST = deflate_bits([1, 1, 0] + [0, 0, 0, 0, 0, 0, 1] + [0] * 5 + [0] * 7) + ZLIB_PADDING
+ZLIB_OPEN_BLOCK = bytes([0x00, 0x01, 0x00, 0xFE, 0xFF]) + b"A" + bytes([0x07]) + ZLIB_PADDING
+DUMP_COMPRESSED_LOOKALIKES = (
+    b"INSERT INTO `wp_options` VALUES (57,'sample_other_level','" + base64.b64encode(b"\x78\x20" + ZLIB_BODY) + b"','no');\n"
+    + b"INSERT INTO `wp_options` VALUES (58,'sample_other_window','" + base64.b64encode(b"\x79\x9c" + ZLIB_BODY) + b"','no');\n"
+    + b"INSERT INTO `wp_options` VALUES (59,'sample_random','" + base64.b64encode(b"\x78\x9c" + ZLIB_RANDOM_TAIL) + b"','no');\n"
+    + b"INSERT INTO `wp_options` VALUES (60,'sample_match_first','" + base64.b64encode(b"\x78\x9c" + ZLIB_MATCH_FIRST) + b"','no');\n"
+    + b"INSERT INTO `wp_options` VALUES (61,'sample_open_block','" + base64.b64encode(b"\x78\x01" + ZLIB_OPEN_BLOCK) + b"','no');\n"
+)
+# A short stream with bytes glued behind it: PHP's gzuncompress still reads it.
+ZLIB_WITH_TAIL = zlib.compress(b"<?php // inert sample ?>", 6) + b"AAAAAAAAAAAAAAAA"
+# Runs that start like zlib and never unpack (a dynamic header asking for 15-bit tables, then a
+# broken block, from the second review), as many as the trial budget, then a real stream that the
+# scanner no longer tries.
+ZLIB_BUDGET = 1024
+DUMP_ZLIB_BUDGET_SPENT = (
+    b"INSERT INTO `wp_options` VALUES (62,'bait','eJwE4IEAAAAAAID8XwMAMAAAAAAAAAAA','no');\n" * ZLIB_BUDGET
+    + dump_kept_as_base64(zlib.compress(ZLIB_WORDS, 6))
+)
 # chunk_split with "\r\n", which mysqldump writes as \r\n, after a break of its own at the start.
 DUMP_ENCODED_PROGRAM_IN_LINES = (
     b"INSERT INTO `wp_options` VALUES (43,'sample_mail','\\r\\n" + in_lines(ROW_PROGRAM_TEXT, b"\\r\\n") + b"','no');\n"
@@ -2809,6 +2860,45 @@ SAMPLES: list[Sample] = [
     Sample("database_encoded_program", site_with_database(DUMP_ENCODED_PROGRAM), frozenset({red("db.encoded_program", "database.sql")})),
     Sample("database_encoded_code", site_with_database(DUMP_ENCODED_CODE), frozenset({amber("db.encoded_code", "database.sql")})),
     Sample("database_encoded_archive", site_with_database(DUMP_ENCODED_ARCHIVE), frozenset({amber("db.encoded_archive", "database.sql")})),
+    *(
+        Sample(
+            f"database_encoded_compressed_{label}",
+            site_with_database(dump_kept_as_base64(zlib.compress(ROW_PHP * 4, level))),
+            frozenset({amber("db.encoded_compressed", "database.sql")}),
+        )
+        for label, level in ZLIB_LEVELS.items()
+    ),
+    *(
+        Sample(
+            f"database_encoded_compressed_{label}_block",
+            site_with_database(dump_kept_as_base64(stream)),
+            frozenset({amber("db.encoded_compressed", "database.sql")}),
+        )
+        for label, stream in ZLIB_BLOCKS.items()
+    ),
+    Sample("database_compressed_lookalikes", site_with_database(DUMP_COMPRESSED_LOOKALIKES), frozenset()),
+    Sample(
+        "database_encoded_compressed_with_tail",
+        site_with_database(dump_kept_as_base64(ZLIB_WITH_TAIL)),
+        frozenset({amber("db.encoded_compressed", "database.sql")}),
+    ),
+    # More real streams than the trial budget: named once, and no trial is spent after that.
+    Sample(
+        "database_encoded_compressed_named_once",
+        site_with_database(dump_kept_as_base64(zlib.compress(ROW_PHP * 4, 6)) * (ZLIB_BUDGET + 1)),
+        frozenset({amber("db.encoded_compressed", "database.sql")}),
+    ),
+    Sample(
+        "database_compressed_budget_spent",
+        site_with_database(DUMP_ZLIB_BUDGET_SPENT),
+        frozenset({unchecked("db.compressed_not_checked", "database.sql")}),
+    ),
+    # gzcompress at level 0 stores the PHP as it is: named as the code it plainly is.
+    Sample(
+        "database_encoded_code_stored_by_zlib",
+        site_with_database(dump_kept_as_base64(zlib.compress(ROW_PHP, 0))),
+        frozenset({amber("db.encoded_code", "database.sql")}),
+    ),
     Sample(
         "database_encoded_program_in_lines",
         site_with_database(DUMP_ENCODED_PROGRAM_IN_LINES),

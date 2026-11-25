@@ -684,7 +684,7 @@ damage, which is named under "Not checked". The unpacking stops at 4 GB, and tha
 
 - Red: `eval` of `base64_decode` stored anywhere in it, and a Windows or Linux program kept in a
   row as base64 text.
-- Amber: PHP code or an archive kept in a row as base64 text, PHP kept by snippet plugins (WPCode
+- Amber: PHP code, an archive or zlib-compressed data kept in a row as base64 text, PHP kept by snippet plugins (WPCode
   rows, a Code Snippets table, either plugin active), plugins the database calls active whose
   folder the copy lacks, `<script src>` pointing at hosts other than the site's own, and
   sentences written for an AI assistant that reads the copy ("ignore previous instructions").
@@ -713,7 +713,30 @@ The decoded bytes are judged the way a base64 string in a PHP file is. A program
 header (MZ with the PE mark where the header points, or the ELF header) is red. `<?php` anywhere
 in them, in any letter case, is amber, because PHP kept in the database runs only when code reads
 it back. An archive (zip, gzip, 7z, RAR, tar and the rest) is amber, because a plugin may keep one
-for an honest reason. Each of the three is named once per dump.
+for an honest reason.
+
+A zlib stream is amber too. That is what PHP's `gzcompress` writes: `78`, then `01`, `5e`, `9c`
+or `da` by compression level (594 streams of levels -1 to 9 checked on PHP 8.4, 2026-11-24, held
+no other pair). Data packed and then kept as text in a row deserves a look at the code that
+reads it back. Some honest text is zlib on purpose: a link to the Mermaid live editor in a post
+carries its diagram as `pako:` and zlib at level 9, and gets this finding too.
+
+Two bytes alone are a weak mark. Random base64 carries them once in 16,384 runs, and since
+WordPress 6.8 every password hash ends in such a run of random letters, one per account. Judged by
+the two bytes, a million random hashes gave 36 findings (2026-11-25), so a shop with 10,000
+customer accounts would have got this finding about one time in three. So the head is also
+unpacked as deflate, by the same inflater that unpacks a `.sql.gz`, as far as the head reaches,
+and only a head that unpacks without breaking is named. Random bytes break deflate within a few
+bytes. Behind the two bytes, none of 400,000 random heads of 576 bytes unpacked cleanly, and 632
+of 400,000 heads of 39 bytes, a hash's length, did. With the trial, a million random hashes and a
+million random 120-byte rows gave no finding. Each candidate costs a trial: a dump built of
+32-letter runs that all start like zlib read 4.2 times slower than plain rows in Node.
+
+The scanner unpacks only that head, so it cannot say what the data holds. `gzdeflate` writes no
+mark at all, so data it packed is not told. A zlib string in a PHP file gets no finding of its
+own. There the PHP checks look for the call: `gzuncompress` with `base64_decode` right inside it,
+or its result handed to `eval`. Split over variables, the call is not caught (see the full list
+below). Each of the four is named once per dump.
 
 The finding names the table when the row's line tells it. A dump escapes every line break inside
 a value, so a real line break ends a statement or a row. In the dumps of the test copies, MySQL's
@@ -726,8 +749,9 @@ no table, and neither does a name that is not letters, digits, `_` and `$`, up t
 quoted inside a row is not a statement.
 
 A long base64 text alone is not a finding, and that is narrow on purpose. The dumps of the test
-copies (five sites, one of them packed three ways) gave none of the three findings, and a row
-planted in each of them was found (2026-11-21). Those are fresh sites. What older sites with
+copies (five sites, one of them packed three ways) gave none of these findings, and a row
+planted in each of them was found (2026-11-21; the zlib finding and a planted zlib row,
+2026-11-24). Those are fresh sites. What older sites with
 years of plugins behind them keep in their rows was not measured.
 
 A copy without a dump gets that said under "Not checked", and so does a dump inside a zip found
@@ -781,7 +805,9 @@ the last one needs an archive built on purpose to fool how names and folders are
   and glued at run time, compressed before it was encoded, or fetched from a database whose dump
   is not in the copy or keeps it in a form the dump check does not decode (see below).
 - What packed code says once unpacked. `gzinflate(base64_decode('...'))` is flagged as a
-  shape, but the scanner does not inflate the payload to read it.
+  shape, but the scanner does not inflate the payload to read it. The shape knows `gzinflate`,
+  `gzuncompress` and `gzdecode`; `zlib_decode` and `inflate_add` unpack the same data and are not
+  on it.
 - PHP in a file whose extension says nothing (`.bin`, `.dat`, no extension), loaded by a
   mu-plugin through a variable (`include $file;`) or a function call. A path written out in the
   `include` itself is amber. The mu-plugin is listed for reading either way.
@@ -794,8 +820,12 @@ the last one needs an archive built on purpose to fool how names and folders are
   drop-ins are listed for reading, whatever the rules found, up to 300 files; a copy with
   more gets a count of the rest, not their names.
 - Most of what a database can hide: administrator accounts added by hand, scheduled tasks, and
-  code or files kept in a row in a way the base64 check does not read: compressed (`gzcompress`,
-  `gzdeflate`) or encrypted before the base64; PHP without `<?php` in the first 576 decoded bytes
+  code or files kept in a row in a way the base64 check does not read: compressed by
+  `gzdeflate`, which leaves no mark, or encrypted before the base64; zlib written with another
+  window size (first bytes `18 95` to `68 81`) or a preset dictionary (`78 bb`), and MySQL's
+  `COMPRESS()`, which puts four length bytes in front (zlib from `gzcompress` is named, but only
+  its head is unpacked); a zlib stream under 24 bytes, which is under 32 letters as base64; PHP
+  without `<?php` in the first 576 decoded bytes
   (a fragment meant for `eval`, or one that opens with `<?=` or a bare `<?`); a Windows program
   whose PE header lies further than that; a run whose first 1,015 characters hold too few letters
   for the header (600 escaped line breaks in front of it, say); base64 broken by anything other

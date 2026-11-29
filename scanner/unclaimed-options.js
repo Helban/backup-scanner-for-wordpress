@@ -4,11 +4,8 @@
 // names its options in its code, even when it builds the full name at run time, so the first
 // NAME_KEY_LENGTH characters of an honest option's name stand in some file of the copy; an option
 // holding kilobytes of base64 that nothing in the copy names is read, if at all, by code that is
-// not in the copy's files. Measured before it was built (tools/wp-zip-scan/option-rule in the
-// author's workshop, 2026-11-29): six honest copies, a plugin-heavy one and one with 32 of 54
-// plugins uninstalled among them, had no options row with a base64 run of 256 letters or more,
-// and the rows their uninstalled plugins left behind held runs of 128 letters at most.
-// Worker side only.
+// not in the copy's files. How often honest sites hold such options, and how the rule is gone
+// around, is in docs/rules.md, "An option nobody names". Worker side only.
 //
 // Two parts. createOptionRowReader reads the rows of the options tables out of the dump as it
 // streams by and keeps the names of those whose value holds a run of OPTION_RUN_LETTERS base64

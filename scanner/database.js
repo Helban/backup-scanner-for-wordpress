@@ -165,10 +165,10 @@ const reportUnclaimedOptions = async (container, encodedOptions) => {
   if (names.length === 0 && encodedOptions.every((dump) => dump.beyond === 0)) return;
   const unclaimed = new Set(await findUnclaimedNames(container, names));
   for (const { path, names: dumpNames, beyond } of encodedOptions) {
-    const found = dumpNames.filter((name) => unclaimed.has(name));
-    if (found.length + beyond === 0) continue;
+    const unclaimedHere = dumpNames.filter((name) => unclaimed.has(name));
+    if (unclaimedHere.length + beyond === 0) continue;
     container.reporter.report('db.unclaimed_encoded_option', path, {
-      options: found.length + beyond, example: found[0] ?? '', letters: OPTION_RUN_LETTERS, key: NAME_KEY_LENGTH,
+      options: unclaimedHere.length + beyond, example: unclaimedHere[0] ?? '', letters: OPTION_RUN_LETTERS, key: NAME_KEY_LENGTH,
     });
   }
 };

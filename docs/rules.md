@@ -744,10 +744,10 @@ candidate after that gets a line under "Not checked": zlib data in it was not lo
 there on. On the costliest shapes built against the trial, a dump read 1.5 to 4.9 times slower
 than plain rows in Node; the one shape that never gives a finding spends the whole budget in well
 under a tenth of a second, and 8 MB of it read about 6 times slower than plain rows (2026-11-29).
-A copy of 100 dumps, each 1,100 rows of that
-shape, scanned in 0.49 s in Chromium against 0.34 s for plain rows of the same size; with a budget
-for each dump it took 3.5 s (2026-11-29). Without these bounds the same shapes cost up to 550
-times plain rows, and 24 MB of them, packed into a zip of 120 KB, stalled a scan in WebKit.
+A copy of 100 dumps, each 1,100 rows of that shape, scanned in 0.49 s in Chromium against 0.34 s
+for plain rows of the same size; with a budget for each dump it took 3.5 s (2026-11-29). Without
+these bounds the same shapes cost up to 550 times plain rows, and 24 MB of them, packed into a
+zip of 120 KB, stalled a scan in WebKit.
 
 The scanner unpacks only those 64 bytes, so it cannot say what the data holds. `gzdeflate` writes no
 mark at all, so data it packed is not told. A zlib string in a PHP file gets no finding of its
@@ -841,7 +841,7 @@ the last one needs an archive built on purpose to fool how names and folders are
   code or files kept in a row in a way the base64 check does not read: compressed by
   `gzdeflate`, which leaves no mark, or encrypted before the base64; zlib written with a smaller
   window (a first byte of `08` to `68` instead of `78`: zlib writes `18` to `68` at every level,
-  and PHP 8.4 read all 24 such streams on 2026-11-29 and a hand-made `08 1d` too) or a preset
+  PHP 8.4 read all 24 such streams, 2026-11-29, and a hand-made `08 1d` as well) or a preset
   dictionary (`78 bb`), and MySQL's
   `COMPRESS()`, which puts four length bytes in front (zlib from `gzcompress` is named, but only
   its head is unpacked); a zlib stream under 24 bytes, which is under 32 letters as base64; PHP

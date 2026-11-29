@@ -1318,6 +1318,7 @@ PACKED_DUMP_MUTATIONS: list[Mutation] = [
 
 TAR_ARCHIVE = "scanner/tar-archive.js"
 TAR_READER = "scanner/tar-reader.js"
+TAR_FORM = "scanner/tar-form.js"
 ENTRIES = "scanner/entries.js"
 TAR_TEST = "test_tar.py::"
 TAR_MUTATIONS: list[Mutation] = [
@@ -1423,6 +1424,53 @@ TAR_MUTATIONS: list[Mutation] = [
     Mutation(
         "reserved gzip flags refused", GUNZIP, "    const flags = input[at + 3];\n",
         "    const flags = input[at + 3];\n    if (flags & 0xe0) {\n      fail('damaged');\n      return true;\n    }\n", (sample("tar_gz_reserved_flags"),),
+    ),
+    # Sparse files: named as the reason of the form finding, and the files after them listed.
+    Mutation(
+        "GNU sparse extension blocks read as data", TAR_READER, "    if (type === TYPE_GNU_SPARSE && header[GNU_IS_EXTENDED_AT] !== 0) {",
+        "    if (false) {", (sample("tar_gnu_sparse_extended"), sample("tar_gnu_sparse_two_extensions")),
+    ),
+    Mutation(
+        "only one GNU sparse extension block skipped", TAR_READER, "    if (extension[GNU_EXTENSION_IS_EXTENDED_AT] !== 0) return true;\n", "",
+        (sample("tar_gnu_sparse_two_extensions"),),
+    ),
+    Mutation(
+        "a sparse file cut in its map left off the list", TAR_READER,
+        "      if (mappedEntry !== null) onEntry({ ...mappedEntry, dataOffset: offset });\n", "", (sample("tar_gnu_sparse_cut_in_map"),),
+    ),
+    Mutation(
+        "old GNU sparse named as an unknown type", TAR_FORM, "  if (!isGnuSparse && !TYPES_BY_MAGIC", "  if (!TYPES_BY_MAGIC",
+        (TAR_TEST + "test_a_sparse_file_is_named_as_the_reason[tar_gnu_sparse]",),
+    ),
+    Mutation(
+        "pax sparse keys taken as canonical", TAR_FORM, "  return holdsSparseKeys ? 'sparse' : '';", "  return '';",
+        (sample("tar_pax_sparse"), TAR_TEST + "test_a_sparse_file_is_named_as_the_reason[tar_pax_sparse]"),
+    ),
+    Mutation(
+        "sparse keys cover an unknown key", TAR_FORM, "    if (!isKnownKey(key) && !isSparseRecord) return 'pax_key';",
+        "    if (!isKnownKey(key) && !isSparseRecord && !holdsSparseKeys) return 'pax_key';",
+        (TAR_TEST + "test_sparse_keys_do_not_cover_another_departure[unknown_key]",),
+    ),
+    Mutation(
+        "sparse keys allowed in a global header", TAR_FORM, "isSparseKey: isNoKey", "isSparseKey",
+        (TAR_TEST + "test_sparse_keys_do_not_cover_another_departure[global]",),
+    ),
+    Mutation(
+        "empty sparse name passes", TAR_FORM, "const NON_EMPTY_KEYS = ['path', 'linkpath', 'GNU.sparse.name'];",
+        "const NON_EMPTY_KEYS = ['path', 'linkpath'];", (TAR_TEST + "test_sparse_keys_do_not_cover_another_departure[empty_name]",),
+    ),
+    Mutation(
+        "sparse keys let another key repeat", TAR_FORM, "    if (records.has(key) && !isSparseRecord) return 'pax_records';",
+        "    if (records.has(key) && !holdsSparseKeys) return 'pax_records';",
+        (TAR_TEST + "test_sparse_keys_do_not_cover_another_departure[repeated_path]",),
+    ),
+    Mutation(
+        "sparse sentence not said (en)", "scanner/messages-en.js", "return params.get('reason') === 'sparse' ? `${start} ${UNUSUAL_SPARSE}` : start;",
+        "return start;", ("test_messages.py::test_the_form_finding_names_a_sparse_file[en-sparse file]",),
+    ),
+    Mutation(
+        "sparse sentence not said (pl)", "scanner/messages-pl.js", "return params.get('reason') === 'sparse' ? `${start} ${UNUSUAL_SPARSE}` : start;",
+        "return start;", ("test_messages.py::test_the_form_finding_names_a_sparse_file[pl-plik rzadki]",),
     ),
     # The pax findings of the Fable review, 2026-11-21.
     Mutation(

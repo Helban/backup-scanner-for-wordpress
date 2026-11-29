@@ -7,14 +7,15 @@
 // each entry carries the offset of its data in the (unpacked) archive.
 //
 // Header variants read: v7, POSIX ustar (name split into prefix and name), GNU (long names in
-// 'L'/'K' records, sizes in base-256), pax ('x' records: path, linkpath, size). What an archive
-// does is decided the way GNU tar 1.35 and Python's tarfile extract it: the first zero block ends
-// the archive, links and directories carry no data whatever their size field says, an unknown
-// type is a regular file. Where the format leaves room to show one thing to a lister and another
+// 'L'/'K' records, sizes in base-256, sparse files and the extension blocks of their map), pax
+// ('x' records: path, linkpath, size). What an archive does is decided the way GNU tar 1.35 and
+// Python's tarfile extract it: the first zero block ends the archive, links and directories carry
+// no data whatever their size field says, an unknown type is a regular file. Where the format leaves room to show one thing to a lister and another
 // to an extractor, the entry or the archive carries an anomaly instead of a guess.
 
 import {
-  TYPE_DIRECTORY, TYPE_FILE, TYPE_GNU_LONG_LINK, TYPE_GNU_LONG_NAME, TYPE_HARD_LINK, TYPE_OLD_FILE, TYPE_PAX, TYPE_PAX_GLOBAL, TYPE_SYMLINK,
+  TYPE_DIRECTORY, TYPE_FILE, TYPE_GNU_LONG_LINK, TYPE_GNU_LONG_NAME, TYPE_GNU_SPARSE, TYPE_HARD_LINK, TYPE_OLD_FILE, TYPE_PAX, TYPE_PAX_GLOBAL,
+  TYPE_SYMLINK,
   byteString, globalPaxIssue, headerFormIssue, headerSums, isFolderSpelling, localPaxIssue, longNameIssue, mightBeHeader, nameKey, pathIssue,
 } from './tar-form.js';
 import { decodeName } from './zip-reader.js';
@@ -33,6 +34,11 @@ const MAGIC_AT = 257;
 const PREFIX_AT = 345;
 const PREFIX_BYTES = 155;
 const GNU_REAL_SIZE_AT = 483;
+// An old GNU sparse header holds four stretches of its map; byte 482 says that extension blocks
+// with more follow it, and byte 504 of each says whether yet another does. They lie between the
+// header and the data.
+const GNU_IS_EXTENDED_AT = 482;
+const GNU_EXTENSION_IS_EXTENDED_AT = 504;
 const ASCII_SPACE = 0x20;
 const SLASH = 0x2f;
 const ASCII_ZERO = 0x30;
@@ -43,7 +49,6 @@ const POSIX_MAGIC = [0x75, 0x73, 0x74, 0x61, 0x72, 0x00];
 // A long name or a pax record larger than this is not a name an honest archive writes.
 const META_LIMIT_BYTES = 1024 * 1024;
 
-const TYPE_GNU_SPARSE = 0x53;
 const TYPE_GNU_DUMPDIR = 0x44;
 // Solaris writes a pax extended header as 'X'. GNU tar 1.35, bsdtar and Python's tarfile apply it
 // like 'x'; read as a file, it let an 'X' record name a mu-plugin the scan never listed
@@ -98,6 +103,8 @@ export const createTarIndexer = ({ onEntry, maxEntries }) => {
   let globalIrregular = false;
   let globalSizeDiffers = false;
   let meta = null;
+  // An old GNU sparse file whose map goes on in extension blocks, until they end.
+  let mappedEntry = null;
   let unusual = null;
   // Names listed so far (tar-form.js nameKey -> whether every entry of it was a folder), and the
   // exact names of regular files, which are all a canonical hard link may point to.
@@ -174,8 +181,26 @@ export const createTarIndexer = ({ onEntry, maxEntries }) => {
       stop('too_many');
       return true;
     }
-    onEntry(entry);
     skipLeft = padded(entry.storedBytes);
+    // Read as data, the extension blocks would shift every header after the file: the files
+    // behind a sparse file of more than four stretches were never listed. The entry is passed on
+    // once its data is found, so that its data offset is right.
+    if (type === TYPE_GNU_SPARSE && header[GNU_IS_EXTENDED_AT] !== 0) {
+      mappedEntry = entry;
+      state = 'sparse_map';
+      return true;
+    }
+    onEntry(entry);
+    state = 'data';
+    return true;
+  };
+
+  const skipSparseMap = () => {
+    if (pending.length < BLOCK_BYTES) return false;
+    const extension = take(BLOCK_BYTES);
+    if (extension[GNU_EXTENSION_IS_EXTENDED_AT] !== 0) return true;
+    onEntry({ ...mappedEntry, dataOffset: offset });
+    mappedEntry = null;
     state = 'data';
     return true;
   };
@@ -401,7 +426,7 @@ export const createTarIndexer = ({ onEntry, maxEntries }) => {
     return false;
   };
 
-  const STEPS = { header: readHeader, meta: readMeta, data: skipData, after_end: readAfterEnd };
+  const STEPS = { header: readHeader, meta: readMeta, sparse_map: skipSparseMap, data: skipData, after_end: readAfterEnd };
 
   const run = () => {
     let moved = true;
@@ -428,6 +453,8 @@ export const createTarIndexer = ({ onEntry, maxEntries }) => {
     },
     finish() {
       run();
+      // Cut inside the map: the file is still listed, as one that could not be read.
+      if (mappedEntry !== null) onEntry({ ...mappedEntry, dataOffset: offset });
       if (outcome === '') {
         if (state === 'after_end') {
           outcome = 'ended';

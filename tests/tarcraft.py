@@ -82,6 +82,46 @@ def pax_raw(after_length: bytes) -> bytes:
     return str(length).encode() + after_length
 
 
+GNU_MAGIC = b"ustar  \x00"
+GNU_SPARSE = b"S"
+# Old GNU sparse layout: four (offset, length) pairs of 12 octal bytes from 386 in the header,
+# 21 in each extension block; a byte after them says whether another extension block follows.
+SPARSE_IN_HEADER = 4
+SPARSE_IN_EXTENSION = 21
+SPARSE_PAIR_BYTES = 24
+
+
+def gnu_sparse_record(name: str, stretches: list[tuple[int, bytes]], real_size: int) -> bytes:
+    """A sparse file as GNU tar -S --format=gnu writes it: the header with the start of the map,
+    extension blocks for the rest, then the data of each stretch. The map ends in an empty stretch
+    at the real size, which is where GNU tar ends the file. Stretches are whole blocks, as GNU tar
+    writes them: GNU tar pads each one to a block on reading and tarfile does not."""
+    if any(len(body) % BLOCK for _, body in stretches):
+        raise ValueError("a stretch of a GNU sparse file is a whole number of blocks")
+    data = b"".join(body for _, body in stretches)
+    block = bytearray(header(TarMember(name, data, type_flag=GNU_SPARSE)))
+    block[257:265] = GNU_MAGIC
+    pairs = [_sparse_pair(at, len(body)) for at, body in [*stretches, (real_size, b"")]]
+    head, rest = pairs[:SPARSE_IN_HEADER], pairs[SPARSE_IN_HEADER:]
+    block[386:386 + SPARSE_PAIR_BYTES * len(head)] = b"".join(head)
+    block[482] = 1 if rest else 0
+    block[483:495] = f"{real_size:011o}\x00".encode()
+    block[148:156] = b" " * 8
+    block[148:156] = f"{sum(block):06o}\x00 ".encode()
+    extensions = []
+    for start in range(0, len(rest), SPARSE_IN_EXTENSION):
+        extension = bytearray(BLOCK)
+        chunk = rest[start:start + SPARSE_IN_EXTENSION]
+        extension[0:SPARSE_PAIR_BYTES * len(chunk)] = b"".join(chunk)
+        extension[504] = 1 if start + SPARSE_IN_EXTENSION < len(rest) else 0
+        extensions.append(bytes(extension))
+    return bytes(block) + b"".join(extensions) + data
+
+
+def _sparse_pair(at: int, length: int) -> bytes:
+    return f"{at:011o}\x00{length:011o}\x00".encode()
+
+
 def craft_tar(members: list[TarMember], end: bytes = END_MARKER) -> bytes:
     return b"".join(record(member) for member in members) + end
 

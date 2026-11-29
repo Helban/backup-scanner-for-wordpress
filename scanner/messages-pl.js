@@ -33,6 +33,9 @@ const UNREADABLE_REASONS = new Map([
   ['link_target_missing', 'to twarde dowiązanie do pliku, którego wcześniej w archiwum nie ma'],
 ]);
 
+// tar.unusual_form whose first place outside the form is a sparse file.
+const UNUSUAL_SPARSE = 'W tym bajcie zaczyna się plik rzadki, czyli taki, którego pustych fragmentów archiwum nie zapisuje. Takie pliki bywają też w uczciwych kopiach: GNU tar zapisuje je z opcją -S, a bsdtar wszędzie tam, gdzie system plików zgłasza dziury. Jeśli kopię robisz samodzielnie, spakuj stronę jako zip i sprawdź go tutaj.';
+
 // Where the zip of a file that is a tar and a zip at once lies (tar.also_a_zip).
 const ALSO_A_ZIP = new Map([
   ['outside', 'Ten plik jest jednocześnie archiwum tar i zipem. Polecenie tar rozpakuje z niego tar, a program do zipów zip. Skaner sprawdził tylko tar, plików z zipa nie.'],
@@ -607,9 +610,10 @@ const FINDING_TEXT = new Map([
   ['tar.size_read_differently', () => (
     'Programy rozpakowujące archiwa tar czytają dla tego pliku różną długość danych, więc za nim część z nich może znaleźć pliki, których skaner nie wypisał. Tych plików skaner nie sprawdził.'
   )],
-  ['tar.unusual_form', (params) => (
-    `Od bajtu ${formatCount(params.get('offset') ?? 0)} to archiwum tar jest zapisane w formie, której programy rozpakowujące nie czytają jednakowo. Po rozpakowaniu mogą się w nim znaleźć pliki, których nie ma na tej liście, albo inna treść pod ich nazwami.`
-  )],
+  ['tar.unusual_form', (params) => {
+    const start = `Od bajtu ${formatCount(params.get('offset') ?? 0)} to archiwum tar jest zapisane w formie, której programy rozpakowujące nie czytają jednakowo. Po rozpakowaniu mogą się w nim znaleźć pliki, których nie ma na tej liście, albo inna treść pod ich nazwami.`;
+    return params.get('reason') === 'sparse' ? `${start} ${UNUSUAL_SPARSE}` : start;
+  }],
   ['tar.too_many_entries', (params) => (
     `Archiwum ma ponad ${formatCount(params.get('entries') ?? 0)} ${plural(params.get('entries') ?? 0, { one: 'pozycję', few: 'pozycje', many: 'pozycji' })}, więcej, niż ten skaner przyjmuje. Nic nie zostało sprawdzone.`
   )],

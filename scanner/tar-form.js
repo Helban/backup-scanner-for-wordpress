@@ -57,6 +57,7 @@ export const TYPE_GNU_LONG_NAME = 0x4c;
 export const TYPE_GNU_LONG_LINK = 0x4b;
 export const TYPE_PAX = 0x78;
 export const TYPE_PAX_GLOBAL = 0x67;
+export const TYPE_GNU_SPARSE = 0x53;
 
 const ENTRY_TYPES = [TYPE_FILE, TYPE_OLD_FILE, TYPE_HARD_LINK, TYPE_SYMLINK, TYPE_DIRECTORY];
 const TYPES_BY_MAGIC = new Map([
@@ -74,10 +75,14 @@ export const headerFormIssue = (header) => {
   const numberFields = magic === 'v7' ? NUMBER_FIELDS : [...NUMBER_FIELDS, ...DEVICE_FIELDS];
   // A field of NULs only is 0 to every program (node-tar's portable mode, PHP's PharData).
   if (numberFields.some(([at, length]) => !isZero(header, at, at + length) && canonicalNumber(header, at, length) === null)) return 'number';
-  if (!TYPES_BY_MAGIC.get(magic).has(header[TYPE_AT])) return 'type';
+  // GNU's old sparse file is outside the form, and named apart because honest archives hold it:
+  // GNU tar -S writes it. Its map fills the bytes from 345 on.
+  const isGnuSparse = magic === 'gnu' && header[TYPE_AT] === TYPE_GNU_SPARSE;
+  if (!isGnuSparse && !TYPES_BY_MAGIC.get(magic).has(header[TYPE_AT])) return 'type';
   // Every program cuts these at the first NUL. The prefix is left out: node-tar keeps access
   // and change times behind its NUL, and GNU tar's star layout (prefix cut at 131) reads alike.
   if ([NAME_FIELD, LINK_FIELD].some(([at, length]) => !isPaddedText(header, at, length))) return 'padding';
+  if (isGnuSparse) return 'sparse';
   if (magic === 'gnu' && !isZero(header, GNU_EXTRA_AT, BLOCK_BYTES)) return 'gnu_fields';
   if (magic === 'posix' && !isZero(header, POSIX_PAD_AT, BLOCK_BYTES)) return 'padding';
   return '';
@@ -123,27 +128,38 @@ const LOCAL_KEYS = new Set([
 ]);
 const LOCAL_KEY_PREFIXES = ['SCHILY.xattr.', 'SCHILY.acl.', 'LIBARCHIVE.xattr.'];
 const GLOBAL_KEYS = new Set(['comment', 'charset', 'hdrcharset', 'mtime']);
+// GNU's pax sparse formats 0.0, 0.1 and 1.0 (0.0 repeats offset and numbytes once per stretch of
+// data). A file's header that uses them is outside the form all the same, and reported as
+// 'sparse' so that an honest sparse file is told apart from a header nobody writes.
+const SPARSE_KEYS = new Set([
+  'GNU.sparse.major', 'GNU.sparse.minor', 'GNU.sparse.name', 'GNU.sparse.realsize', 'GNU.sparse.size',
+  'GNU.sparse.numblocks', 'GNU.sparse.offset', 'GNU.sparse.numbytes', 'GNU.sparse.map',
+]);
 const DECIMAL = /^(0|[1-9][0-9]*)$/;
 const TIME = /^-?[0-9]+(\.[0-9]+)?$/;
 const VALUE_FORMS = new Map([
   ['size', DECIMAL], ['uid', DECIMAL], ['gid', DECIMAL], ['mtime', TIME], ['atime', TIME], ['ctime', TIME],
 ]);
-const NAME_KEYS = ['path', 'linkpath', 'uname', 'gname'];
-const NON_EMPTY_KEYS = ['path', 'linkpath'];
+const NAME_KEYS = ['path', 'linkpath', 'uname', 'gname', 'GNU.sparse.name'];
+const NON_EMPTY_KEYS = ['path', 'linkpath', 'GNU.sparse.name'];
 const UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 const isLocalKey = (key) => LOCAL_KEYS.has(key) || LOCAL_KEY_PREFIXES.some((prefix) => key.startsWith(prefix));
 const isGlobalKey = (key) => GLOBAL_KEYS.has(key);
+const isSparseKey = (key) => SPARSE_KEYS.has(key);
+const isNoKey = () => false;
 
 // A pax header: "<length> <key>=<value>\n" records that fill the data exactly, the length in
 // plain decimal followed by one space, each key once and known, and the values in the forms
-// paxValueIssue allows. Returns the issue ('' for none).
-export const localPaxIssue = (content) => paxIssue(content, isLocalKey);
-export const globalPaxIssue = (content) => paxIssue(content, isGlobalKey);
+// paxValueIssue allows. Returns the issue ('' for none); 'sparse' for one that would be in the
+// form but for GNU's sparse keys, which a global header never carries.
+export const localPaxIssue = (content) => paxIssue(content, { isKnownKey: isLocalKey, isSparseKey });
+export const globalPaxIssue = (content) => paxIssue(content, { isKnownKey: isGlobalKey, isSparseKey: isNoKey });
 
-const paxIssue = (content, isKnownKey) => {
+const paxIssue = (content, { isKnownKey, isSparseKey: isSparse }) => {
   if (content.length === 0) return 'pax_records';
   const records = new Map();
+  let holdsSparseKeys = false;
   for (let at = 0; at < content.length;) {
     const space = content.indexOf(ASCII_SPACE, at);
     if (space < 0) return 'pax_records';
@@ -155,12 +171,17 @@ const paxIssue = (content, isKnownKey) => {
     const equals = record.indexOf(ASCII_EQUALS);
     if (equals <= 0) return 'pax_records';
     const key = asciiOf(record.subarray(0, equals));
-    if (key === null || records.has(key)) return 'pax_records';
-    if (!isKnownKey(key)) return 'pax_key';
+    if (key === null) return 'pax_records';
+    const isSparseRecord = isSparse(key);
+    if (records.has(key) && !isSparseRecord) return 'pax_records';
+    if (!isKnownKey(key) && !isSparseRecord) return 'pax_key';
+    holdsSparseKeys ||= isSparseRecord;
     records.set(key, record.subarray(equals + 1));
     at = recordEnd;
   }
-  return paxValueIssue(records);
+  const valueIssue = paxValueIssue(records);
+  if (valueIssue !== '') return valueIssue;
+  return holdsSparseKeys ? 'sparse' : '';
 };
 
 // Path and link path not empty; the four names without NUL and in UTF-8 unless the header says

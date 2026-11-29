@@ -36,6 +36,9 @@ const UNREADABLE_REASONS = new Map([
   ['link_target_missing', 'it is a hard link to a file the archive does not hold before it'],
 ]);
 
+// tar.unusual_form whose first place outside the form is a sparse file.
+const UNUSUAL_SPARSE = 'At that byte begins a sparse file, one whose empty stretches the tar leaves out. Honest backups hold such files too: GNU tar writes them with -S, bsdtar wherever the file system reports holes. If you make the copy yourself, pack the site as a zip and scan that.';
+
 // Where the zip of a file that is a tar and a zip at once lies (tar.also_a_zip).
 const ALSO_A_ZIP = new Map([
   ['outside', 'This file is a tar and a zip at once. A tar program unpacks the tar, an unzip program the zip. Only the tar was checked; the files of the zip were not.'],
@@ -612,9 +615,10 @@ const FINDING_TEXT = new Map([
   ['tar.size_read_differently', () => (
     'Tar programs read a different length of data for this file, so after it some of them may find files the scanner did not list. Those files were not checked.'
   )],
-  ['tar.unusual_form', (params) => (
-    `From byte ${formatCount(params.get('offset') ?? 0)} on, this tar is written in a form that tar programs do not all read the same way. Unpacked, it may hold files that are not on this list, or other contents under their names.`
-  )],
+  ['tar.unusual_form', (params) => {
+    const start = `From byte ${formatCount(params.get('offset') ?? 0)} on, this tar is written in a form that tar programs do not all read the same way. Unpacked, it may hold files that are not on this list, or other contents under their names.`;
+    return params.get('reason') === 'sparse' ? `${start} ${UNUSUAL_SPARSE}` : start;
+  }],
   ['tar.too_many_entries', (params) => (
     `The archive holds more than ${withNoun(params.get('entries') ?? 0, 'entry', 'entries')}, more than this scanner takes. Nothing was checked.`
   )],

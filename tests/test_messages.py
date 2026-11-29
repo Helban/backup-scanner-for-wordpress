@@ -283,3 +283,19 @@ def test_two_active_snippet_plugins_are_named_in_the_plural(language, one, two, 
     page.goto(site_url)
     assert page.evaluate(SNIPPET_PLUGINS, [language, "code-snippets"]).startswith(one)
     assert page.evaluate(SNIPPET_PLUGINS, [language, "code-snippets, insert-php"]).startswith(two)
+
+
+UNUSUAL_FORM = """async ([language, reason]) => {
+  const { describeFinding } = await import(`/scanner/messages-${language}.js`);
+  return describeFinding({ rule: 'tar.unusual_form', params: new Map([['offset', 5120], ['reason', reason]]) });
+}"""
+
+
+@pytest.mark.parametrize(("language", "sparse_words"), [("en", "sparse file"), ("pl", "plik rzadki")])
+def test_the_form_finding_names_a_sparse_file(language, sparse_words, page, site_url):
+    """Only the reason 'sparse' adds the sentence about sparse files, and it adds to the rest."""
+    page.goto(site_url)
+    plain = page.evaluate(UNUSUAL_FORM, [language, "pax_key"])
+    sparse = page.evaluate(UNUSUAL_FORM, [language, "sparse"])
+    assert sparse_words not in plain
+    assert sparse.startswith(plain) and sparse_words in sparse[len(plain):]

@@ -18,7 +18,7 @@ from wporg import (
 )
 from tarcraft import (
     BLOCK, CHARACTER_DEVICE, DIRECTORY, END_MARKER, GNU_LONG_NAME, HARD_LINK, PAX, PAX_GLOBAL, PAX_SOLARIS, SYMLINK, TarMember, craft_tar,
-    from_zip_members, pax_raw, pax_record, record, with_gzip,
+    from_zip_members, gnu_sparse_record, pax_raw, pax_record, record, with_gzip,
 )
 from zipcraft import FLAG_ENCRYPTED, STORED, SYMLINK_ATTRIBUTES, Member, craft_zip, deflate, unicode_path_extra
 
@@ -1096,6 +1096,22 @@ def gzip_with_name(data: bytes, name: bytes) -> bytes:
     deflated = zlib.compressobj(6, zlib.DEFLATED, -15)
     body = deflated.compress(data) + deflated.flush()
     return header + body + struct.pack("<II", zlib.crc32(data), len(data) & 0xFFFFFFFF)
+
+
+SPARSE_FILE = UPLOADS + "disk.img"
+SPARSE_STRETCH_EVERY = 64 * BLOCK
+
+
+def gnu_sparse_then_mu_plugin(stretch_count: int) -> bytes:
+    """The sample site, an old GNU sparse file of `stretch_count` one-block stretches (more than
+    four need extension blocks), then a mu-plugin."""
+    stretches = [(index * SPARSE_STRETCH_EVERY, b"s" * BLOCK) for index in range(stretch_count)]
+    sparse = gnu_sparse_record(SPARSE_FILE, stretches, real_size=stretch_count * SPARSE_STRETCH_EVERY)
+    return craft_tar(from_zip_members(site()), end=b"") + sparse + craft_tar([TarMember(MU_PLUGIN, MU_CODE)])
+
+
+def sparse_findings() -> frozenset[Finding]:
+    return frozenset({red("tar.unusual_form"), unchecked("zip.entry_unreadable", SPARSE_FILE), red("loaded.launch_call", MU_PLUGIN)})
 
 
 def long_film_ending_in_php() -> bytes:
@@ -3622,6 +3638,40 @@ SAMPLES: list[Sample] = [
         lambda: craft_tar([TarMember(UPLOADS + "late.jpeg", JPEG, checksum_shift=1)], end=b""),
         frozenset({unchecked("tar.not_a_tar")}),
         completed=False,
+    ),
+    # Sparse files: honest archives hold them, outside the form all the same; the file is not
+    # read, and the files after it are listed and checked.
+    Sample("tar_gnu_sparse", lambda: gnu_sparse_then_mu_plugin(3), sparse_findings()),
+    Sample(
+        # Six stretches: two go into an extension block between the header and the data.
+        "tar_gnu_sparse_extended",
+        lambda: gnu_sparse_then_mu_plugin(6),
+        sparse_findings(),
+    ),
+    Sample(
+        # Thirty stretches: two extension blocks, the first saying that the second follows.
+        "tar_gnu_sparse_two_extensions",
+        lambda: gnu_sparse_then_mu_plugin(30),
+        sparse_findings(),
+    ),
+    Sample(
+        # Cut inside the extension blocks: the sparse file is still on the list.
+        "tar_gnu_sparse_cut_in_map",
+        lambda: gnu_sparse_then_mu_plugin(30)[:len(craft_tar(from_zip_members(site()), end=b"")) + 2 * BLOCK],
+        frozenset({red("tar.unusual_form"), unchecked("tar.truncated"), unchecked("zip.entry_unreadable", SPARSE_FILE)}),
+    ),
+    Sample(
+        # GNU's pax format 1.0, as GNU tar --format=posix -S and bsdtar write it.
+        "tar_pax_sparse",
+        tar_site_with(
+            pax_header(
+                pax_record("GNU.sparse.major", "1") + pax_record("GNU.sparse.minor", "0")
+                + pax_record("GNU.sparse.name", SPARSE_FILE) + pax_record("GNU.sparse.realsize", str(64 * BLOCK)),
+            ),
+            TarMember(UPLOADS + "GNUSparseFile.0/disk.img", b"1\n0\n512\n".ljust(BLOCK, b"\x00") + b"s" * BLOCK),
+            TarMember(MU_PLUGIN, MU_CODE),
+        ),
+        sparse_findings(),
     ),
     Sample(
         "tar_file_named_as_folder",

@@ -208,6 +208,14 @@ The form, header by header:
   link points;
 - a damaged block among the entries, and data after a single empty block, are outside it too.
 
+A sparse file is outside the form as well, and the finding names it when it is the first place
+the archive leaves the form (reason `sparse`): an old GNU header of type `S` under the GNU
+magic, or a file's pax header in the form but for GNU's sparse keys (`GNU.sparse.major`,
+`minor`, `name`, `realsize`, `size`, `numblocks`, `offset`, `numbytes`, `map`; 0.0 repeats
+`offset` and `numbytes`). Honest backups hold them: GNU tar writes them with `-S`, bsdtar
+wherever the file system reports holes. A global header with those keys, another unknown key
+beside them, a repeated key of the usual ones or an empty `GNU.sparse.name` keeps its own reason.
+
 Measured on 79 honest archives of one WordPress-like tree (GNU tar in its five formats and with
 `-S`, `--label`, `-g`, `--xattrs`, a global header and two blocking factors; bsdtar in pax,
 ustar, v7 and gnutar formats; busybox; Python's tarfile in pax and gnu formats; node-tar; git
@@ -278,7 +286,10 @@ finding says how:
   while `unzip` given the whole tar writes its files straight to disk; that is red on the zip.
 
 A hard link takes the data of the file it names (the last one of that name before it), so what
-it holds is judged under its own name. A sparse file is listed as not readable. A tar has no
+it holds is judged under its own name. A sparse file is listed as not readable. The old GNU
+format keeps the rest of a long map in extension blocks between the header and the data; they
+are skipped, so the files after it are listed (before v1.3.2 they were read as data, and the
+files behind a sparse file of more than four stretches never reached the list). A tar has no
 table of contents to set against its headers, so the space between files is not accounted for
 the way it is in a zip.
 

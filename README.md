@@ -153,7 +153,9 @@ ones.
 - A tar outside the one form it vouches for. It is red, and its list may miss files that a tar
   program writes. Honest archives land there too: sparse files stored as sparse, GNU incremental
   dumps and volume labels, and a file of 8 GiB or more, whose size needs a field
-  the form leaves out (GNU's base-256, or a pax size that busybox ignores). Unpack such an archive,
+  the form leaves out (GNU's base-256, or a pax size that busybox ignores). When the first place
+  outside the form is a sparse file, the finding says so; the sparse file itself is under "Not
+  checked", and the files after it are listed and checked as usual. Unpack such an archive,
   pack it again as a zip and scan that. Packing it with `tar -czf` is not enough when that tar is
   bsdtar (the `tar.exe` of Windows), which by default stores a file's holes as sparse wherever the
   file system reports them. A file with holes that the file system does not report goes in whole,
@@ -237,8 +239,8 @@ every one of those tests on the untouched scanner and stops if any fails there: 
 fails anyway would make every mutation it guards look caught.
 
 `SCANNER_BROWSER=firefox` or `webkit` runs the same suite there. Measured on 2026-11-29 with
-Chromium 151, Firefox 153 and WebKit 26.5: 708 tests pass in all three (the one live test is
-off by default), and 837 of 837 mutations are caught. The same suite can be pointed at a site
+Chromium 151, Firefox 153 and WebKit 26.5: 722 tests pass in all three (the one live test is
+off by default), and 848 of 848 mutations are caught. The same suite can be pointed at a site
 that carries the scanner, with that site's own header rules (`SCANNER_SITE_ROOT`,
 `SCANNER_PAGE_PATH` and `SCANNER_SERVED`, described in `tests/serve.py`); the pages at
 helban.dev are tested that way before a release. The tests never reach wordpress.org or

@@ -244,7 +244,7 @@ const createScan = (file, view) => {
       }));
       report.loadedCode = { total: event.total, files };
       log.line(LOG_TEXT.loadedCode({ total: event.total, files }));
-      drawLoadedCode(view, files);
+      drawLoadedCode(view, report.loadedCode);
     },
     progress: (event) => {
       lastPath = event.path;
@@ -353,7 +353,7 @@ const summaryLines = (report) => {
     .filter((finding) => finding.severity === 'red' && RULE_ONLY_FAMILIES.some((family) => finding.rule.startsWith(family)));
   const ruleOnlyRed = ruleOnly.reduce((total, finding) => total + weightOf(finding), 0);
   if (ruleOnlyRed > 0) lines.push(SUMMARY_TEXT.ruleOnlyRed(ruleOnlyRed, report.counts.red, filesHolding(ruleOnly)));
-  if (report.loadedCode.total > 0) lines.push(SUMMARY_TEXT.loadedCode(report.loadedCode.total));
+  if (report.loadedCode.total > 0) lines.push(SUMMARY_TEXT.loadedCode(report.loadedCode.total, report.loadedCode.files.length));
   if (report.counts.red === 0) lines.push(SUMMARY_TEXT.container);
   return lines;
 };

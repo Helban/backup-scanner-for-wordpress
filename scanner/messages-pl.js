@@ -825,18 +825,30 @@ export const SUMMARY_TEXT = {
     `${ruleOnlyShare(count, total)} z reguł zastosowanych do kodu, którego nie było z czym porównać. `
     + `Reguła może się mylić co do uczciwego kodu, więc przeczytaj ${files === 1 ? 'ten plik' : 'te pliki'}, zanim zdecydujesz.`
   ),
-  loadedCode: (total) => (total === 1
-    ? `WordPress sam wczytuje 1 plik ${LOADED_SOURCES}, którego nie trzeba włączać w panelu. `
-      + 'Jest na liście niżej. Przeczytaj go, cokolwiek powiedziały o nim reguły.'
-    : `WordPress sam wczytuje ${formatCount(total)} ${filesWord(total)} ${LOADED_SOURCES}, których nie trzeba włączać w panelu. `
-      + 'Lista jest niżej. Przeczytaj każdy, cokolwiek powiedziały o nim reguły.'
-  ),
+  // `listed`: how many of them the list names; past its cap the rest has to be found in the copy.
+  loadedCode: (total, listed) => {
+    if (total === 1) {
+      return `WordPress sam wczytuje 1 plik ${LOADED_SOURCES}, którego nie trzeba włączać w panelu. `
+        + 'Jest na liście niżej. Przeczytaj go, cokolwiek powiedziały o nim reguły.';
+    }
+    const unlisted = total - listed;
+    const rest = unlisted === 1 ? 'Ostatniego' : `Pozostałych (${formatCount(unlisted)})`;
+    const first = plural(listed, { one: 'pierwszy', few: 'pierwsze', many: 'pierwszych' });
+    const where = unlisted > 0
+      ? `Lista niżej wymienia ${first} ${formatCount(listed)}. ${rest} szukaj w tych folderach kopii.`
+      : 'Lista jest niżej.';
+    return `WordPress sam wczytuje ${formatCount(total)} ${filesWord(total)} ${LOADED_SOURCES}, których nie trzeba włączać w panelu. `
+      + `${where} Przeczytaj każdy, cokolwiek powiedziały o nim reguły.`;
+  },
   container: 'Jeśli jednak uruchamiasz tę kopię, rób to w kontenerze z Linuksem, nie na Windowsie z XAMPP-em albo LocalWP. Pułapka, po której powstał ten skaner, uruchamia program dla Windows.',
 };
 
 // Rows of the lists under the findings.
 export const LIST_TEXT = {
   loadedFile: describeLoadedFile,
+  unlistedLoaded: (count) => (count === 1
+    ? 'Jeszcze 1 plik, którego ta lista nie wymienia.'
+    : `Jeszcze ${formatCount(count)} ${filesWord(count)}, których ta lista nie wymienia.`),
   component: describeComponent,
   hash: (sha256) => `SHA-256 ${sha256}`,
   // Stand where a path would: a finding about the archive itself, not one file in it, and the

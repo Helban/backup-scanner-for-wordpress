@@ -821,18 +821,27 @@ export const SUMMARY_TEXT = {
     `${ruleOnlyShare(count, total)} from rules applied to code that has no official release to be compared with. `
     + `A rule can be wrong about honest code, so read ${files === 1 ? 'that file' : 'those files'} before you decide.`
   ),
-  loadedCode: (total) => (total === 1
-    ? `WordPress loads 1 file by itself ${LOADED_SOURCES}, with nothing to switch on in wp-admin. `
-      + 'It is listed below. Read it, whatever the rules said about it.'
-    : `WordPress loads ${formatCount(total)} files by itself ${LOADED_SOURCES}, with nothing to switch on in wp-admin. `
-      + 'They are listed below. Read each one, whatever the rules said about it.'
-  ),
+  // `listed`: how many of them the list names; past its cap the rest has to be found in the copy.
+  loadedCode: (total, listed) => {
+    if (total === 1) {
+      return `WordPress loads 1 file by itself ${LOADED_SOURCES}, with nothing to switch on in wp-admin. `
+        + 'It is listed below. Read it, whatever the rules said about it.';
+    }
+    const unlisted = total - listed;
+    const rest = unlisted === 1 ? 'the last one' : `the other ${formatCount(unlisted)}`;
+    const where = unlisted > 0
+      ? `The list below names the first ${formatCount(listed)}; look for ${rest} in those folders of the copy.`
+      : 'They are listed below.';
+    return `WordPress loads ${formatCount(total)} files by itself ${LOADED_SOURCES}, with nothing to switch on in wp-admin. `
+      + `${where} Read each one, whatever the rules said about it.`;
+  },
   container: 'If you do run this copy, run it in a Linux container, not on Windows with XAMPP or LocalWP. The trap this scanner was written after starts a Windows program.',
 };
 
 // Rows of the lists under the findings.
 export const LIST_TEXT = {
   loadedFile: describeLoadedFile,
+  unlistedLoaded: (count) => `${withNoun(count, 'more file', 'more files')} that this list does not name.`,
   component: describeComponent,
   hash: (sha256) => `SHA-256 ${sha256}`,
   // Stand where a path would: a finding about the archive itself, not one file in it, and the

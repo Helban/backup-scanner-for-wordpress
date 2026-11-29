@@ -72,7 +72,8 @@ and fails if the marker shows up in any request
   administrator account. ([details](docs/rules.md#php-code))
 - Code that WordPress loads by itself: `wp-config.php`, `.maintenance`, mu-plugins, the
   thirteen drop-ins and language files that hold more than texts. The rules are strictest
-  there, and every such file is listed on the page for you to read, whatever the rules found.
+  there, and the page lists such files for you to read, whatever the rules found: up to 300 of
+  them, then a count of the rest.
   Such a file that is too large or too slow to read as code, or that cannot be unpacked at all
   (encrypted, damaged), is red, because it would run unread.
   ([details](docs/rules.md#code-that-wordpress-loads-by-itself))
@@ -127,8 +128,9 @@ ones.
   picture, split across PHP variables and glued at run time, or fetched from the database in a
   form the dump check does not decode. The scanner looks for the code that would decode it, and
   flags `gzinflate(base64_decode(...))` as a shape without unpacking it.
-- A way of starting a program that is not on its list. That is why every mu-plugin and drop-in
-  is listed for you to read.
+- A way of starting a program that is not on its list. That is why the mu-plugins and drop-ins
+  are listed for you to read. The list stops at 300 files and counts the rest, so a copy with
+  more has to be read in its folders.
 - Most of what a database can hide: administrator accounts added by hand, scheduled tasks, code
   kept in a row compressed or encrypted before its base64, or PHP without `<?php`. A dump
   packed any other way than gzip is not read: inside a zip (`.sql.zip`) it is only named, and

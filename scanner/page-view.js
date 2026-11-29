@@ -197,8 +197,10 @@ export const drawHashes = (view, hashes) => {
   }
 };
 
-export const drawLoadedCode = (view, files) => {
-  view.loadedCode.replaceChildren(...files.map((file) => textElement('li', 'loaded-file', LIST_TEXT.loadedFile(file))));
+export const drawLoadedCode = (view, { total, files }) => {
+  const rows = files.map((file) => textElement('li', 'loaded-file', LIST_TEXT.loadedFile(file)));
+  if (total > files.length) rows.push(textElement('li', 'loaded-unlisted', LIST_TEXT.unlistedLoaded(total - files.length)));
+  view.loadedCode.replaceChildren(...rows);
   showSection(view.loadedCode);
 };
 

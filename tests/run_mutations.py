@@ -2137,8 +2137,23 @@ MUTATIONS: list[Mutation] = [
     ),
     Mutation(
         "a single always-loaded file named in the plural", "scanner/messages-en.js",
-        "loadedCode: (total) => (total === 1\n", "loadedCode: (total) => (total === 0\n",
+        "  loadedCode: (total, listed) => {\n    if (total === 1) {\n", "  loadedCode: (total, listed) => {\n    if (total === 0) {\n",
         ("test_page_report.py::test_one_file_that_always_runs_is_named_in_the_singular",),
+    ),
+    Mutation(
+        "always-loaded files past the list cap said to be all listed", "scanner/messages-en.js",
+        "    const where = unlisted > 0\n", "    const where = unlisted < 0\n",
+        ("test_page_report.py::test_always_loaded_code_past_the_list_cap_is_counted_not_hidden",),
+    ),
+    Mutation(
+        "always-loaded files past the list cap dropped from the page list", "scanner/page-view.js",
+        "  if (total > files.length) rows.push(", "  if (total < files.length) rows.push(",
+        ("test_page_report.py::test_always_loaded_code_past_the_list_cap_is_counted_not_hidden",),
+    ),
+    Mutation(
+        "always-loaded files past the list cap dropped from the report", "scanner/report-export.js",
+        "  if (total > files.length) rows.push(", "  if (total < files.length) rows.push(",
+        ("test_page_report.py::test_always_loaded_code_past_the_list_cap_is_counted_not_hidden",),
     ),
     Mutation(
         "the only red finding counted as one of one", "scanner/messages-pl.js",

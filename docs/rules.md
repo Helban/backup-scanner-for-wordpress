@@ -502,7 +502,9 @@ that WordPress loads by itself, with nothing to switch on in wp-admin. The rest 
 says "mu-plugin" for all five. Every `wp-config.php` and `.maintenance` that counts as below,
 every mu-plugin and drop-in, and every language file that is more than texts, is also listed on
 the page, whatever the rules said. PHP can start a program in more ways than any list holds, and
-these files are where it matters.
+these files are where it matters. The list names 300 files at most, in the order they lie in the
+archive; past that the page says how many it left out, and the sentence above the list tells you
+to look for them in the folders yourself. All of them are read with the same rules either way.
 
 These places come from a list of every `include` and `require` in WordPress 7.1.4, read with
 PHP's own tokenizer: 1,397 of them, 101 with a path that is not written out, each read by hand.
@@ -788,8 +790,9 @@ the last one needs an archive built on purpose to fool how names and folders are
   for reading.
 - A launch name kept for a method whose class turns method calls into function calls
   (`__call`). The call through a variable inside it is still amber in a mu-plugin.
-- A way of starting a program that is not on the list. That is why every mu-plugin and
-  drop-in is listed for reading, whatever the rules found.
+- A way of starting a program that is not on the list. That is why the mu-plugins and
+  drop-ins are listed for reading, whatever the rules found, up to 300 files; a copy with
+  more gets a count of the rest, not their names.
 - Most of what a database can hide: administrator accounts added by hand, scheduled tasks, and
   code or files kept in a row in a way the base64 check does not read: compressed (`gzcompress`,
   `gzdeflate`) or encrypted before the base64; PHP without `<?php` in the first 576 decoded bytes

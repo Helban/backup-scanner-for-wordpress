@@ -64,7 +64,7 @@ export const reportAsText = (report, options) => {
   }
   lines.push(...section(EXPORT_TEXT.advisories, report.advisories.flatMap(advisoryLines)));
   lines.push(...section(EXPORT_TEXT.components, report.components.map((component) => `- ${LIST_TEXT.component(component)}`)));
-  lines.push(...section(EXPORT_TEXT.loadedCode(report.loadedCode.total), report.loadedCode.files.map((file) => `- ${LIST_TEXT.loadedFile(file)}`)));
+  lines.push(...section(EXPORT_TEXT.loadedCode(report.loadedCode.total), loadedCodeRows(report.loadedCode)));
   lines.push('', EXPORT_TEXT.requests, ...(report.requests.length > 0 ? report.requests.map((url) => `- ${url}`) : [EXPORT_TEXT.noRequests]));
   if (options.maskAddresses) lines.push('', EXPORT_TEXT.masked);
   const text = `${lines.join('\n')}\n`;
@@ -72,6 +72,12 @@ export const reportAsText = (report, options) => {
 };
 
 const section = (title, rows) => (rows.length > 0 ? ['', title, ...rows] : []);
+
+const loadedCodeRows = ({ total, files }) => {
+  const rows = files.map((file) => `- ${LIST_TEXT.loadedFile(file)}`);
+  if (total > files.length) rows.push(`- ${LIST_TEXT.unlistedLoaded(total - files.length)}`);
+  return rows;
+};
 
 const findingLines = (finding, hashes) => {
   const lines = [`- ${placeOf(finding)}`, `  ${finding.text}`];

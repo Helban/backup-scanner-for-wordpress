@@ -114,6 +114,26 @@ def test_code_that_always_runs_is_listed_for_reading(scan, page):
     assert "WordPress loads 3 files by itself" in summary_text
 
 
+LISTED_LOADED_FILES = 300
+
+
+def test_always_loaded_code_past_the_list_cap_is_counted_not_hidden(scan, page):
+    """The list names 300 files at most. A copy with more must not read as if all were on it:
+    a hostile copy could put a loader behind 300 harmless ones."""
+    extra_mu_plugins = [
+        Member(f"{ROOT}wp-content/mu-plugins/helper-{number:03}.php", b"<?php\n// helper\n") for number in range(LISTED_LOADED_FILES)
+    ]
+    copied = scan_then_copy(scan, page, craft_zip([*site(), *extra_mu_plugins]))
+    listed = rows(page, "loaded-code")
+    assert len(listed) == LISTED_LOADED_FILES + 1
+    assert listed[-1] == "2 more files that this list does not name."
+    summary_text = " ".join(summary(page))
+    assert "WordPress loads 302 files by itself" in summary_text
+    assert "The list below names the first 300; look for the other 2 in those folders of the copy." in summary_text
+    assert "They are listed below." not in summary_text
+    assert "- 2 more files that this list does not name." in copied.splitlines()
+
+
 def test_the_always_loaded_list_holds_what_wordpress_loads_by_itself(scan, page):
     """The stock wp-content/index.php of every WordPress sat on this list on practically every
     real copy. A drop-in and .maintenance belong on it; other PHP in wp-content does not, nor

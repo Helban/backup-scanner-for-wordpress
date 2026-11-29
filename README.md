@@ -88,7 +88,7 @@ and fails if the marker shows up in any request
   UpdraftPlus's `-db.gz` are unpacked on the way, every gzip member of the latter and not only
   the first. A dump dropped on the page by itself gets the same checks, except whether its active
   plugins are in the copy and whether a file names its options, which need the copy; the report
-  says so.
+  says so. A zip that holds nothing but a dump gets no option finding either.
   ([details](docs/rules.md#the-database))
 - Files from attacks described in public, matched by SHA-256 (`scanner/indicators.js`). The
   zip the original attack was sent in is on the list too, found in the copy or as the file you
@@ -249,8 +249,8 @@ every one of those tests on the untouched scanner and stops if any fails there: 
 fails anyway would make every mutation it guards look caught.
 
 `SCANNER_BROWSER=firefox` or `webkit` runs the same suite there. Measured on 2026-11-29 with
-Chromium 151, Firefox 153 and WebKit 26.5: 757 tests pass in all three (the one live test is
-off by default), and 883 of 883 mutations are caught. The same suite can be pointed at a site
+Chromium 151, Firefox 153 and WebKit 26.5: 775 tests pass in all three (the one live test is
+off by default), and 901 of 901 mutations are caught. The same suite can be pointed at a site
 that carries the scanner, with that site's own header rules (`SCANNER_SITE_ROOT`,
 `SCANNER_PAGE_PATH` and `SCANNER_SERVED`, described in `tests/serve.py`); the pages at
 helban.dev are tested that way before a release. The tests never reach wordpress.org or

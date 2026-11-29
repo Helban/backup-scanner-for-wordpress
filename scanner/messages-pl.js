@@ -33,6 +33,29 @@ const UNREADABLE_REASONS = new Map([
   ['link_target_missing', 'to twarde dowiązanie do pliku, którego wcześniej w archiwum nie ma'],
 ]);
 
+// How db.unclaimed_encoded_option looked for the names: the clause after "a", and a sentence for
+// the options whose names were not looked for at all (past the limit of different name starts).
+const unclaimedSearch = (params) => {
+  const options = params.get('options') ?? 0;
+  const unsearched = params.get('unsearched') ?? 0;
+  const key = params.get('key') ?? 0;
+  const start = `pierwszych ${formatCount(key)} ${plural(key, { one: 'znaku', few: 'znaków', many: 'znaków' })}`;
+  const name = options === 1 ? 'jej nazwy' : 'ich nazw';
+  const tooMany = 'w zrzucie jest więcej różnych początków takich nazw, niż skaner sprawdza';
+  if (params.get('search') === 'time') {
+    return {
+      searched: `skaner przestał szukać ${start} ${name} w plikach tekstowych kopii po ${formatCount(params.get('seconds') ?? 0)} s, zanim je znalazł`,
+      unsearched: '',
+    };
+  }
+  if (unsearched >= options) return { searched: `skaner nie szukał ${start} ${name}, bo ${tooMany}`, unsearched: '' };
+  const notLooked = unsearched === 1 ? 'Nazwy jednej z nich skaner nie szukał' : `Nazw części z nich (${formatCount(unsearched)}) skaner nie szukał`;
+  return {
+    searched: `żaden plik tekstowy kopii przeczytany przez skaner (PHP, JavaScript i podobne, do ${formatBytes(params.get('bytes') ?? 0)} każdy) nie zawiera ${start} ${name}`,
+    unsearched: unsearched === 0 ? '' : ` ${notLooked}, bo ${tooMany}.`,
+  };
+};
+
 // tar.unusual_form whose first place outside the form is a sparse file.
 const UNUSUAL_SPARSE = 'W tym bajcie zaczyna się plik rzadki, czyli taki, którego pustych fragmentów archiwum nie zapisuje. Takie pliki bywają też w uczciwych kopiach: GNU tar zapisuje je z opcją -S, a bsdtar wszędzie tam, gdzie system plików zgłasza dziury. Jeśli kopię robisz samodzielnie, spakuj stronę jako zip i sprawdź go tutaj.';
 
@@ -542,17 +565,12 @@ const FINDING_TEXT = new Map([
     const letters = params.get('letters') ?? 0;
     const key = params.get('key') ?? 0;
     const run = `co najmniej ${formatCount(letters)} ${plural(letters, { one: 'znak', few: 'znaki', many: 'znaków' })} tekstu base64`;
-    const start = `pierwszych ${formatCount(key)} ${plural(key, { one: 'znaku', few: 'znaków', many: 'znaków' })}`;
-    const isOne = options === 1;
-    const name = isOne ? 'jej nazwy' : 'ich nazw';
-    const searched = params.get('search') === 'time'
-      ? `skaner przestał szukać ${start} ${name} w plikach tekstowych kopii po ${formatCount(params.get('seconds') ?? 0)} s, zanim je znalazł`
-      : `żaden plik tekstowy kopii (PHP, JavaScript i podobne) nie zawiera ${start} ${name}`;
-    if (isOne) {
-      return `Opcja w bazie${example === '' ? '' : ` ${example}`} trzyma ${run}, a ${searched}. `
+    const { searched, unsearched } = unclaimedSearch(params);
+    if (options === 1) {
+      return `Opcja w bazie${example === '' ? '' : ` ${example}`} trzyma ${run}, a ${searched}.${unsearched} `
         + 'Wtyczki nazywają swoje opcje w kodzie, więc poszukaj tego, co ją odczytuje.';
     }
-    return `Opcje w bazie, które trzymają ${run}: ${formatCount(options)}${example === '' ? '' : ` (jedna z nich: ${example})`}, a ${searched}. `
+    return `Opcje w bazie, które trzymają ${run}: ${formatCount(options)}${example === '' ? '' : ` (jedna z nich: ${example})`}, a ${searched}.${unsearched} `
       + 'Wtyczki nazywają swoje opcje w kodzie, więc poszukaj tego, co je odczytuje.';
   }],
   ['db.external_script_host', (params) => (

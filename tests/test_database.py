@@ -241,12 +241,12 @@ def unclaimed_findings(report: dict) -> list:
     return [entry["params"] for entry in report["findings"] if entry["rule"] == "db.unclaimed_encoded_option"]
 
 
-MEASURE = {"letters": OPTION_RUN_LETTERS, "key": 8, "seconds": 30}
+MEASURE = {"letters": OPTION_RUN_LETTERS, "key": 8, "seconds": 60, "bytes": 8 * 1024 * 1024}
 
 
 def test_an_unclaimed_option_is_named_with_the_measure_used(scan):
     found = unclaimed_findings(scan(SAMPLES_BY_NAME["database_unclaimed_option"].build()))
-    assert found == [{"options": 1, "example": UNCLAIMED_NAME.decode(), "search": "done", **MEASURE}]
+    assert found == [{"options": 1, "unsearched": 0, "example": UNCLAIMED_NAME.decode(), "search": "done", **MEASURE}]
 
 
 UNCLAIMED_OPTIONS = "scanner/unclaimed-options.js"
@@ -260,7 +260,7 @@ def test_options_past_the_candidate_limit_count_as_unclaimed(scan_patched):
     """Keys past the limit are not looked up, so a claimed name first cannot hide the next one."""
     dump = option_row(CLAIMED_NAME, letters(1500)) + option_row(UNCLAIMED_NAME, letters(1500))
     found = unclaimed_findings(scan_patched(site_with_database(dump)(), ONE_CANDIDATE))
-    assert found == [{"options": 1, "example": "", "search": "done", **MEASURE}]
+    assert found == [{"options": 1, "unsearched": 1, "example": "", "search": "done", **MEASURE}]
 
 
 def test_rows_sharing_a_key_take_one_place_under_the_limit(scan_patched):
@@ -271,13 +271,20 @@ def test_rows_sharing_a_key_take_one_place_under_the_limit(scan_patched):
         + option_row(UNCLAIMED_NAME, letters(1500))
     )
     found = unclaimed_findings(scan_patched(site_with_database(dump)(), ONE_CANDIDATE))
-    assert found == [{"options": 1, "example": "", "search": "done", **MEASURE}]
+    assert found == [{"options": 1, "unsearched": 1, "example": "", "search": "done", **MEASURE}]
+
+
+def test_a_name_outside_ascii_is_shown_as_written(scan):
+    """The dump is read one character per byte; the name the finding shows is UTF-8 again."""
+    name = "zażółć_ustawienia"
+    found = unclaimed_findings(scan(site_with_database(option_row(name.encode(), letters(1500)))()))
+    assert [entry["example"] for entry in found] == [name]
 
 
 def test_a_search_out_of_time_says_so(scan_patched):
     """Past its time the search stops, and the finding says the names were not looked for to the end."""
     found = unclaimed_findings(scan_patched(SAMPLES_BY_NAME["database_claimed_option"].build(), NO_SEARCH_TIME))
-    assert found == [{"options": 1, "example": CLAIMED_NAME.decode(), "search": "time", **MEASURE}]
+    assert found == [{"options": 1, "unsearched": 0, "example": CLAIMED_NAME.decode(), "search": "time", **MEASURE}]
 
 
 PIECE_SEARCH = """async ([text, key, cuts]) => {
@@ -337,7 +344,7 @@ def test_dump_baits_cost_about_what_their_size_costs(page, site_url):
     assert slow == {}, f"plain rows {timed[PLAIN_ROW]:.0f} ms"
 
 
-# Rows of an options table are read character by character (unclaimed-options.js), the rest of a
+# Rows of an options table are read character by character (option-rows.js), the rest of a
 # dump is skipped by indexOf: short rows, rows whose values are long runs, and one line of 8 MB.
 OPTION_BAITS = [
     "INSERT INTO `wp_options` VALUES (1,'blogname','A site','yes');\n",

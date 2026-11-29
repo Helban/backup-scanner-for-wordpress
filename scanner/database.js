@@ -29,7 +29,8 @@ import { bytesOf, decodeBase64, packedFileIn } from './php-rules.js';
 import { holdsPhpOpenTag } from './signatures.js';
 import { LONGEST_INSTRUCTION, findInstruction } from './text-rules.js';
 import { OPTION_RUN_LETTERS, createOptionRowReader } from './option-rows.js';
-import { CLAIM_SEARCH_TIME_MS, NAME_KEY_LENGTH, findUnclaimedKeys } from './unclaimed-options.js';
+import { CLAIM_FILE_LIMIT_BYTES, CLAIM_SEARCH_TIME_MS, NAME_KEY_LENGTH, findUnclaimedKeys } from './unclaimed-options.js';
+import { asUtf8 } from './excerpt.js';
 
 // Every match is judged with this many characters after it and LOOKBEHIND before it. The tail
 // of one piece is carried into the next, so a match cut in two by the stream is still seen,
@@ -166,7 +167,10 @@ export const checkDatabases = async (container, dumps, presentPlugins) => {
 const reportUnclaimedOptions = async (container, encodedOptions) => {
   const keys = [...new Set(encodedOptions.flatMap((dump) => dump.candidates.map((candidate) => candidate.key)))];
   if (keys.length === 0) return;
-  const { unclaimed, isComplete } = await findUnclaimedKeys(container, keys);
+  const { unclaimed, isComplete, textFiles } = await findUnclaimedKeys(container, keys);
+  // A copy of nothing but dumps (WPvivid keeps its database in a zip of its own) has no file that
+  // could name an option, the way a dump dropped by itself has none.
+  if (textFiles === 0) return;
   const unclaimedKeys = new Set(unclaimed);
   for (const { path, candidates, beyond } of encodedOptions) {
     const unclaimedHere = candidates.filter((candidate) => unclaimedKeys.has(candidate.key));
@@ -174,9 +178,11 @@ const reportUnclaimedOptions = async (container, encodedOptions) => {
     if (options === 0) continue;
     container.reporter.report('db.unclaimed_encoded_option', path, {
       options,
-      example: unclaimedHere[0]?.example ?? '',
+      unsearched: beyond,
+      example: unclaimedHere.length > 0 ? asUtf8(unclaimedHere[0].example) : '',
       letters: OPTION_RUN_LETTERS,
       key: NAME_KEY_LENGTH,
+      bytes: CLAIM_FILE_LIMIT_BYTES,
       search: isComplete ? 'done' : 'time',
       seconds: CLAIM_SEARCH_TIME_MS / 1000,
     });
@@ -314,12 +320,11 @@ export const createDumpReader = (zlibTrials = createTrialBudget()) => {
       optionRows.feed(text);
       searchPiece(carry + text);
     },
+    // The decoder is single-byte, so its flush holds nothing for the option rows.
     finish() {
-      const text = decoder.decode();
-      optionRows.feed(text);
       optionRows.finish();
       found.encodedOptions = { candidates: optionRows.candidates(), beyond: optionRows.beyond };
-      searchLast(carry + text);
+      searchLast(carry + decoder.decode());
     },
   };
 };

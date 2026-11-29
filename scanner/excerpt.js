@@ -42,8 +42,8 @@ const BYTE_OF_CHARACTER = new Map(Array.from({ length: WINDOWS_1252_BLOCK_BYTES 
 }));
 
 // The bytes back as UTF-8, which is what nearly every PHP file is written in. A character cut
-// in half by the window becomes U+FFFD.
-const asUtf8 = (oneCharacterPerByte) => new TextDecoder().decode(Uint8Array.from(
+// in half by the window becomes U+FFFD. database.js shows an option's name with it.
+export const asUtf8 = (oneCharacterPerByte) => new TextDecoder().decode(Uint8Array.from(
   oneCharacterPerByte,
   (character) => BYTE_OF_CHARACTER.get(character) ?? character.charCodeAt(0),
 ));

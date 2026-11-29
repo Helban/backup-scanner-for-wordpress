@@ -17,22 +17,25 @@ export const NAME_KEY_LENGTH = 8;
 export const CANDIDATES_LIMIT = 1024;
 // The search reads the copy's text files, whose content an attacker chooses: text that starts a
 // key at every character costs a set lookup each time. Past this the keys not found yet are
-// reported as not looked for to the end, as the other long reads of the scan are bounded.
-export const CLAIM_SEARCH_TIME_MS = 30_000;
+// reported as not looked for to the end, as the other long reads of the scan are bounded (the
+// tails of media files and the nested archives get as long).
+export const CLAIM_SEARCH_TIME_MS = 60_000;
 
 // The copy's files a name may stand in.
 export const CLAIM_EXTENSIONS = ['.php', '.js', '.json', '.inc', '.module', '.html', '.txt', '.xml', '.yml', '.yaml'];
-const CLAIM_FILE_LIMIT_BYTES = 8 * 1024 * 1024;
+export const CLAIM_FILE_LIMIT_BYTES = 8 * 1024 * 1024;
 
 export const keyOf = (name) => name.slice(0, NAME_KEY_LENGTH);
 
-// The keys among `keys` that stand in none of the copy's text files, and whether the search read
-// every file (false when CLAIM_SEARCH_TIME_MS ran out first).
+// The keys among `keys` that stand in none of the copy's text files; whether the search read every
+// file (false when CLAIM_SEARCH_TIME_MS ran out first); and how many text files the copy has, 0 for
+// a copy of nothing but a dump, where no name can be claimed.
 export const findUnclaimedKeys = async (container, keys) => {
   const search = createPieceSearch(keys);
   const deadline = performance.now() + CLAIM_SEARCH_TIME_MS;
+  const files = [...claimFiles(container.archive.entries)];
   let isComplete = true;
-  for (const entry of claimFiles(container.archive.entries)) {
+  for (const entry of files) {
     if (search.isDone()) break;
     if (performance.now() > deadline) {
       isComplete = false;
@@ -45,7 +48,11 @@ export const findUnclaimedKeys = async (container, keys) => {
       if (performance.now() <= deadline) search.feed(piece);
     });
   }
-  return { unclaimed: keys.filter((key) => !search.found(key)), isComplete: isComplete && performance.now() <= deadline };
+  return {
+    unclaimed: keys.filter((key) => !search.found(key)),
+    isComplete: isComplete && performance.now() <= deadline,
+    textFiles: files.length,
+  };
 };
 
 const claimFiles = function* claimFiles(entries) {
@@ -58,18 +65,20 @@ const claimFiles = function* claimFiles(entries) {
 
 // The search over one file after another, each fed in pieces: the last NAME_KEY_LENGTH - 1
 // characters of a piece are carried into the next, so a key cut in two is found, and nothing is
-// carried from one file into the next. Exported for the test that cuts a file anywhere.
+// carried from one file into the next. Text is one character per byte, as the dump is read
+// (TextDecoder's "latin1" is windows-1252, which keeps no state between pieces). Exported for the
+// test that cuts a file anywhere.
+const SINGLE_BYTE = new TextDecoder('latin1');
+
 export const createPieceSearch = (keys) => {
   const search = createKeySearch(new Set(keys));
   let carry = '';
-  let decoder = new TextDecoder('latin1');
   return {
     startFile() {
       carry = '';
-      decoder = new TextDecoder('latin1');
     },
     feed(piece) {
-      const text = carry + decoder.decode(piece, { stream: true });
+      const text = carry + SINGLE_BYTE.decode(piece);
       search.scan(text);
       carry = text.slice(-(NAME_KEY_LENGTH - 1));
     },
@@ -114,6 +123,7 @@ const createKeySearch = (keys) => {
 };
 
 // The two characters at `at` (one when keys are one character long) as an index into a table of
-// PAIRS; latin1 text has no character past 255.
+// PAIRS. windows-1252 gives 27 of the bytes 0x80 to 0x9F characters past 255; their low byte stands
+// for them, which only lets a few more places through to the exact comparison.
 const PAIRS = 256 * 256;
 const pairOf = (text, at, length) => ((text.charCodeAt(at) & 0xff) << 8) | (length > 1 ? text.charCodeAt(at + 1) & 0xff : 0);

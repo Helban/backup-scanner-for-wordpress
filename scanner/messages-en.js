@@ -36,6 +36,28 @@ const UNREADABLE_REASONS = new Map([
   ['link_target_missing', 'it is a hard link to a file the archive does not hold before it'],
 ]);
 
+// How db.unclaimed_encoded_option looked for the names: the clause after "and", and a sentence for
+// the options whose names were not looked for at all (past the limit of different name starts).
+const unclaimedSearch = (params) => {
+  const options = params.get('options') ?? 0;
+  const unsearched = params.get('unsearched') ?? 0;
+  const key = withNoun(params.get('key') ?? 0, 'character', 'characters');
+  const its = options === 1 ? 'its name' : 'their names';
+  const tooMany = 'the dump holds more different starts of such names than the scanner looks up';
+  if (params.get('search') === 'time') {
+    return {
+      searched: `the scanner stopped looking for the first ${key} of ${its} in the copy's text files after ${formatCount(params.get('seconds') ?? 0)} s, before it found them`,
+      unsearched: '',
+    };
+  }
+  if (unsearched >= options) return { searched: `the scanner did not look for the first ${key} of ${its}: ${tooMany}`, unsearched: '' };
+  const notLooked = unsearched === 1 ? 'One of them was not looked for' : `${formatCount(unsearched)} of them were not looked for`;
+  return {
+    searched: `no text file of the copy that the scanner read (PHP, JavaScript and the like, up to ${formatBytes(params.get('bytes') ?? 0)} each) holds the first ${key} of ${its}`,
+    unsearched: unsearched === 0 ? '' : ` ${notLooked}: ${tooMany}.`,
+  };
+};
+
 // tar.unusual_form whose first place outside the form is a sparse file.
 const UNUSUAL_SPARSE = 'At that byte begins a sparse file, one whose empty stretches the tar leaves out. Honest backups hold such files too: GNU tar writes them with -S, bsdtar wherever the file system reports holes. If you make the copy yourself, pack the site as a zip and scan that.';
 
@@ -545,17 +567,12 @@ const FINDING_TEXT = new Map([
     const options = params.get('options') ?? 0;
     const example = String(params.get('example') ?? '');
     const run = `at least ${withNoun(params.get('letters') ?? 0, 'letter', 'letters')} of base64 text`;
-    const key = withNoun(params.get('key') ?? 0, 'character', 'characters');
-    const isOne = options === 1;
-    const its = isOne ? 'its name' : 'their names';
-    const searched = params.get('search') === 'time'
-      ? `the scanner stopped looking for the first ${key} of ${its} in the copy's text files after ${formatCount(params.get('seconds') ?? 0)} s, before it found them`
-      : `no text file of the copy (PHP, JavaScript and the like) holds the first ${key} of ${its}`;
-    if (isOne) {
-      return `An option in the database${example === '' ? '' : `, ${example},`} holds ${run}, and ${searched}. `
+    const { searched, unsearched } = unclaimedSearch(params);
+    if (options === 1) {
+      return `An option in the database${example === '' ? '' : `, ${example},`} holds ${run}, and ${searched}.${unsearched} `
         + 'Plugins name their options in their code, so look for what reads this one.';
     }
-    return `${formatCount(options)} options in the database hold ${run} each${example === '' ? '' : ` (one of them: ${example})`}, and ${searched}. `
+    return `${formatCount(options)} options in the database hold ${run} each${example === '' ? '' : ` (one of them: ${example})`}, and ${searched}.${unsearched} `
       + 'Plugins name their options in their code, so look for what reads these.';
   }],
   ['db.external_script_host', (params) => (

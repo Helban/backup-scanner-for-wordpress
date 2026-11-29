@@ -151,25 +151,6 @@ export const unpacksAsZlib = (streamBytes) => {
 
 const ignoreBytes = () => {};
 
-const ADLER_MODULUS = 65521;
-// zlib's NMAX: the most bytes whose sums stay exact before they are reduced.
-const ADLER_RUN = 5552;
-
-const adler32 = (bytes, previous) => {
-  let low = previous & 0xffff;
-  let high = previous >>> 16;
-  for (let start = 0; start < bytes.length; start += ADLER_RUN) {
-    const end = Math.min(bytes.length, start + ADLER_RUN);
-    for (let index = start; index < end; index += 1) {
-      low += bytes[index];
-      high += low;
-    }
-    low %= ADLER_MODULUS;
-    high %= ADLER_MODULUS;
-  }
-  return ((high << 16) | low) >>> 0;
-};
-
 // `onBytes(view)` gets the unpacked bytes in order and must not keep the view: the buffer
 // behind it is written again. Unpacking stops once more than `limitBytes` came out.
 // finish() returns { state, members, bytes }, state one of:
@@ -730,4 +711,23 @@ const concatenate = (first, second) => {
   joined.set(first);
   joined.set(second, first.length);
   return joined;
+};
+
+const ADLER_MODULUS = 65521;
+// zlib's NMAX: the most bytes whose sums stay exact before they are reduced.
+const ADLER_RUN = 5552;
+
+const adler32 = (bytes, previous) => {
+  let low = previous & 0xffff;
+  let high = previous >>> 16;
+  for (let start = 0; start < bytes.length; start += ADLER_RUN) {
+    const end = Math.min(bytes.length, start + ADLER_RUN);
+    for (let index = start; index < end; index += 1) {
+      low += bytes[index];
+      high += low;
+    }
+    low %= ADLER_MODULUS;
+    high %= ADLER_MODULUS;
+  }
+  return ((high << 16) | low) >>> 0;
 };

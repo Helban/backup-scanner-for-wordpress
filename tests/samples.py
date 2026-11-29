@@ -885,11 +885,20 @@ DUMP_COMPRESSED_LOOKALIKES = (
 ZLIB_WITH_TAIL = zlib.compress(b"<?php // inert sample ?>", 6) + b"AAAAAAAAAAAAAAAA"
 # A whole stream of 38 bytes and nothing behind it: its checksum ends the row.
 ZLIB_SHORT = zlib.compress(b"<?php // a short inert sample ?>", 9)
-# PHP's gzuncompress refuses a stream whose checksum is wrong, or missing with other bytes behind.
+
+
 def with_wrong_checksum(stream: bytes) -> bytes:
     return stream[:-1] + bytes([stream[-1] ^ 1])
 
 
+def flushed_stream(first: bytes, second: bytes) -> bytes:
+    """A stream flushed between its two parts (zlib's Z_SYNC_FLUSH, an empty stored block that is
+    not the last), so the first block's end is no end of the stream."""
+    packer = zlib.compressobj(6)
+    return packer.compress(first) + packer.flush(zlib.Z_SYNC_FLUSH) + packer.compress(second) + packer.flush()
+
+
+# PHP's gzuncompress refuses a stream whose checksum is wrong, or missing with other bytes behind.
 ZLIB_NO_CHECKSUM = ZLIB_SHORT[:-4] + b"AAAAAAAAAAAAAAAA"
 # Level 0 stores these 56 bytes in one block of 61 with its header, so the checksum lies across the
 # end of the 64 bytes a trial reads.
@@ -900,13 +909,7 @@ DUMP_COMPRESSED_BAD_CHECKSUMS = (
     + b"INSERT INTO `wp_options` VALUES (65,'sample_late_checksum','"
     + base64.b64encode(with_wrong_checksum(ZLIB_CHECKSUM_PAST_TRIAL)) + b"','no');\n"
 )
-# A stream flushed in the middle (zlib's Z_SYNC_FLUSH, an empty stored block that is not the last),
-# so the first block's end is no end of the stream.
-_FLUSHING = zlib.compressobj(6)
-ZLIB_FLUSHED = (
-    _FLUSHING.compress(b"first part of the text ") + _FLUSHING.flush(zlib.Z_SYNC_FLUSH)
-    + _FLUSHING.compress(b"second part of the text") + _FLUSHING.flush()
-)
+ZLIB_FLUSHED = flushed_stream(b"first part of the text ", b"second part of the text")
 
 
 def huffman_bits(code: int, length: int) -> list[int]:

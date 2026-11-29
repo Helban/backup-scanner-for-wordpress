@@ -524,7 +524,7 @@ const FINDING_TEXT = new Map([
     + 'Look for the code that reads it back.'
   )],
   ['db.compressed_not_checked', (params) => (
-    `In this copy, too many base64 runs start like zlib data and do not unpack (${formatCount(params.get('trials') ?? 0)}), `
+    `In this copy, too many base64 runs start like zlib data (${formatCount(params.get('trials') ?? 0)} were tried), `
     + 'so the scanner stopped trying them, and from then on it did not look for zlib data in this dump.'
   )],
   ['db.snippet_rows', () => 'The database stores code snippets, which run as PHP on the site. Read every one before you run the copy.'],

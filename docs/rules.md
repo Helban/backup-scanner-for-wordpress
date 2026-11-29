@@ -727,25 +727,29 @@ scanner often reads as one base64 run, one per account. Judged by the two bytes,
 of a million random hashes (2026-11-25), so a shop with 10,000 accounts on the new hashes would
 have got this finding a bit over one time in four. So the 64 bytes behind the two are also
 unpacked as deflate, by the same inflater that unpacks a `.sql.gz`, and only what unpacks
-without breaking is named. A stream whose last block ends inside those bytes must be followed by
-its Adler-32 checksum, as `gzuncompress` asks; what follows a right checksum is not read, and PHP
-does not read it either. Random bytes mostly break deflate within a few bytes: 455 of 4,000,000
-random 68-byte heads behind the two bytes passed, so a random run that long is named about once in
-144 million. A hash is shorter than the trial, so more of them run out before they break: of
-2,000,000 hashes made to start like zlib, 2,991 were named, and 1,005 of 20,000,000 random hashes
-start that way, which puts the rate at about one hash in 8.4 million (2 of the 20 million random
-hashes were named). A shop with 10,000 accounts on the new hashes gets the finding about once in
-800 scans. A million random 120-byte rows gave no finding (2026-11-29).
+without breaking is named. When a stream's last block ends inside those bytes and the four bytes
+behind it are there, they must be its Adler-32 checksum, as `gzuncompress` asks; what follows a
+right checksum is not read, and PHP does not read it either. A stream cut before its checksum is
+still named, though PHP refuses it, and so is one whose checksum lies past the 64 bytes. Random
+bytes mostly break deflate within a few bytes: 455 of 4,000,000 random 68-byte heads behind the
+two bytes passed, so a random run that long is named about once in 144 million. A hash is shorter
+than the trial, so more of them run out before they break, and its letters are not all random:
+the 22nd, the last of the salt, is always `.`, `O`, `e` or `u`, and an `e` there starts a run of
+exactly 32 letters, the shortest one judged. Through the scanner's reader on hashes of that shape
+the rate is about one hash in 5.3 million (6 of 20 million drawn hashes were named, and a count
+place by place gave 1.87 in 10 million), so a shop with 10,000 accounts on the new hashes gets
+the finding about once in 530 scans. A million random 120-byte rows gave no finding (2026-11-29).
 
 Each candidate costs a trial unpacking, so a copy gets 1,024 of them, all its dumps together, and
 a dump none once its zlib finding is named. An honest dump has a candidate once in some 16,384
 runs, so a copy would need about 17 million base64 runs to use them up. Each dump that meets a
 candidate after that gets a line under "Not checked": zlib data in it was not looked for from
-there on. On the costliest shapes built against the trial, a dump read 1.5 to 4.9 times slower
-than plain rows in Node; the one shape that never gives a finding spends the whole budget in well
-under a tenth of a second, and 8 MB of it read about 6 times slower than plain rows (2026-11-29).
-A copy of 100 dumps, each 1,100 rows of that shape, scanned in 0.49 s in Chromium against 0.34 s
-for plain rows of the same size; with a budget for each dump it took 3.5 s (2026-11-29). Without
+there on. On the shapes built against the trial, a dump read 1.5 to 4.9 times slower than plain
+rows in Node. One trial took 38 to 172 microseconds there, and the whole budget 60 to 212
+milliseconds, by shape; 8 MB of a shape that never gives a finding read about 6 times slower than plain
+rows (2026-11-29). A copy of 100 dumps, each 1,100 rows of such a shape, scanned in 0.49 s in
+Chromium against 0.34 s for plain rows of the same size; with a budget for each dump it took
+3.5 s (2026-11-29). Without
 these bounds the same shapes cost up to 550 times plain rows, and 24 MB of them, packed into a
 zip of 120 KB, stalled a scan in WebKit.
 
@@ -754,7 +758,10 @@ mark at all, so data it packed is not told. A zlib string in a PHP file gets no 
 own. There the PHP checks look for the call: `gzuncompress` with `base64_decode` right inside it,
 or its result handed to `eval`. Split over variables, the call is not caught (see the full list
 below). Each of the four is named once per dump, at the first such row: a harmless zlib row
-early in a dump takes that place, and a later one is not named apart from it.
+early in a dump takes that place, and a later one is not named apart from it. A picture kept in a
+row as base64 split into lines can get the zlib finding: the head behind the first line break
+then lands on a PNG's compressed pixels when the lines are 72 to 80 letters long and only a few
+small chunks stand before them.
 
 The finding names the table when the row's line tells it. A dump escapes every line break inside
 a value, so a real line break ends a statement or a row. In the dumps of the test copies, MySQL's

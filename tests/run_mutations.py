@@ -189,6 +189,37 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
     ),
     Mutation("the trial cut to 16 bytes", DATABASE, "const TRIAL_INPUT_BYTES = 64;", "const TRIAL_INPUT_BYTES = 16;", (sample("database_compressed_broken_in_trial"),)),
     Mutation(
+        "the trial one byte short", DATABASE, "const TRIAL_INPUT_BYTES = 64;", "const TRIAL_INPUT_BYTES = 63;",
+        (sample("database_compressed_checksum_at_trial_end"),),
+    ),
+    Mutation(
+        "the trial one byte long", DATABASE, "const TRIAL_INPUT_BYTES = 64;", "const TRIAL_INPUT_BYTES = 65;",
+        (sample("database_encoded_compressed_checksum_past_trial_end"),),
+    ),
+    Mutation(
+        "the trial run to 80 bytes", DATABASE, "const TRIAL_INPUT_BYTES = 64;", "const TRIAL_INPUT_BYTES = 80;",
+        (sample("database_encoded_compressed_checksum_past_trial_end"),),
+    ),
+    Mutation(
+        "three checksum bytes read", DATABASE, "const ADLER_BYTES = 4;", "const ADLER_BYTES = 3;",
+        (sample("database_compressed_checksum_at_trial_end"),),
+    ),
+    Mutation(
+        "the second head's trial not counted", DATABASE,
+        "    budget.spent = Math.min(budget.spent + 1, ZLIB_TRIAL_BUDGET);\n",
+        "    if (head.start === runStart) budget.spent = Math.min(budget.spent + 1, ZLIB_TRIAL_BUDGET);\n",
+        (sample("database_compressed_budget_spent_in_mail"),),
+    ),
+    Mutation(
+        "the trial count runs past the budget", DATABASE,
+        "    budget.spent = Math.min(budget.spent + 1, ZLIB_TRIAL_BUDGET);\n", "    budget.spent += 1;\n",
+        (sample("database_compressed_budget_spent_past_it"),),
+    ),
+    Mutation(
+        "a resumed gzip member summed as zlib", GUNZIP, "checksumOf = trailer === ADLER ? adler32 : crc32;", "checksumOf = adler32;",
+        (sample("tar_gz_reads_past_resume_points_into_a_second_member"),),
+    ),
+    Mutation(
         "the trial run to 128 bytes", DATABASE, "const TRIAL_INPUT_BYTES = 64;", "const TRIAL_INPUT_BYTES = 128;",
         (sample("database_encoded_compressed_broken_past_trial"),),
     ),

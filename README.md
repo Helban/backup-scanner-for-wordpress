@@ -135,9 +135,9 @@ ones.
 - Most of what a database can hide: administrator accounts added by hand, scheduled tasks, code
   kept in a row encrypted or packed with `gzdeflate` before its base64, or PHP without `<?php`.
   zlib data is named once its first 64 bytes unpack (and its checksum is right, when the stream
-  ends inside them), but what it holds is not read. One copy gets 1,024 trial unpackings, all
-  its dumps together; once runs that look like zlib and do not unpack have used them up, zlib
-  is no longer looked for, and each dump left unchecked that way says so. A dump packed any
+  ends inside them and the checksum is there), but what it holds is not read. One copy gets
+  1,024 trial unpackings, all its dumps together; once runs that start like zlib have used them
+  up, zlib is no longer looked for, and each dump left unchecked that way says so. A dump packed any
   other way than gzip is not read: inside a zip (`.sql.zip`) it is only named, and `.sql.bz2`
   or UpdraftPlus's encrypted `.gz.crypt` is not opened.
 - Code WordPress loads by itself from folders that `wp-config.php` moves elsewhere

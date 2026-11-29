@@ -939,6 +939,20 @@ ZLIB_BUDGET = 1024
 ZLIB_BAIT_ROW = b"INSERT INTO `wp_options` VALUES (62,'bait','eJwE4IEAAAAAAID8XwMAMAAAAAAAAAAA','no');\n"
 DUMP_ZLIB_BUDGET_SPENT = ZLIB_BAIT_ROW * ZLIB_BUDGET + dump_kept_as_base64(zlib.compress(ZLIB_WORDS, 6))
 DUMP_ZLIB_BUDGET_LEFT = ZLIB_BAIT_ROW * (ZLIB_BUDGET - 1) + dump_kept_as_base64(zlib.compress(ZLIB_WORDS, 6))
+# The bait behind a mail header and a blank line: only the run's second head reads it, and that
+# trial counts against the budget too.
+ZLIB_BAIT_IN_MAIL_ROW = b"INSERT INTO `wp_options` VALUES (66,'bait_mail','header\\r\\n\\r\\neJwE4IEAAAAAAID8XwMAMAAAAAAAAAAA','no');\n"
+DUMP_ZLIB_BUDGET_SPENT_IN_MAIL = ZLIB_BAIT_IN_MAIL_ROW * ZLIB_BUDGET + dump_kept_as_base64(zlib.compress(ZLIB_WORDS, 6))
+# One bait more than the budget: the count stops at the budget and the real stream after it stays
+# untried.
+DUMP_ZLIB_PAST_BUDGET = ZLIB_BAIT_ROW * (ZLIB_BUDGET + 1) + dump_kept_as_base64(zlib.compress(ZLIB_WORDS, 6))
+# The trial's edge, pinned at 64 bytes of deflate: level 0 stores 59 bytes in a block of exactly 64
+# with its header, so the four checksum bytes come right behind the trial and a wrong one is seen;
+# with one byte more the checksum starts past the trial, and the stream is named whatever it holds.
+TRIAL_DEFLATE_BYTES = 64
+STORED_BLOCK_HEADER_BYTES = 5
+ZLIB_AT_TRIAL_END = with_wrong_checksum(zlib.compress(b"a" * (TRIAL_DEFLATE_BYTES - STORED_BLOCK_HEADER_BYTES), 0))
+ZLIB_PAST_TRIAL_END = with_wrong_checksum(zlib.compress(b"a" * (TRIAL_DEFLATE_BYTES + 1 - STORED_BLOCK_HEADER_BYTES), 0))
 # chunk_split with "\r\n", which mysqldump writes as \r\n, after a break of its own at the start.
 DUMP_ENCODED_PROGRAM_IN_LINES = (
     b"INSERT INTO `wp_options` VALUES (43,'sample_mail','\\r\\n" + in_lines(ROW_PROGRAM_TEXT, b"\\r\\n") + b"','no');\n"
@@ -1018,6 +1032,20 @@ def tar_site_with(*extra: TarMember, end: bytes = END_MARKER, packed: bool = Fal
     def build() -> bytes:
         archive = craft_tar([*from_zip_members(site()), *extra], end=end)
         return with_gzip(archive) if packed else archive
+    return build
+
+
+# The last blocks of the tar go into a gzip member of their own: the end of the entry before the
+# last one, the last entry's header and data, and the two blocks of the end marker.
+SECOND_MEMBER_BYTES = 6 * BLOCK
+
+
+def tar_gz_in_two_members(*extra: TarMember) -> Callable[[], bytes]:
+    """The sample site and `extra` as a .tar.gz of two gzip members, the second holding the tar's
+    last SECOND_MEMBER_BYTES."""
+    def build() -> bytes:
+        archive = craft_tar([*from_zip_members(site()), *extra])
+        return gzip_members(archive[:-SECOND_MEMBER_BYTES], archive[-SECOND_MEMBER_BYTES:])
     return build
 
 
@@ -2945,6 +2973,23 @@ SAMPLES: list[Sample] = [
         site_with_database(DUMP_ZLIB_BUDGET_SPENT),
         frozenset({unchecked("db.compressed_not_checked", "database.sql")}),
     ),
+    Sample(
+        "database_compressed_budget_spent_in_mail",
+        site_with_database(DUMP_ZLIB_BUDGET_SPENT_IN_MAIL),
+        frozenset({unchecked("db.compressed_not_checked", "database.sql")}),
+    ),
+    Sample(
+        "database_compressed_budget_spent_past_it",
+        site_with_database(DUMP_ZLIB_PAST_BUDGET),
+        frozenset({unchecked("db.compressed_not_checked", "database.sql")}),
+    ),
+    Sample("database_compressed_checksum_at_trial_end", site_with_database(dump_kept_as_base64(ZLIB_AT_TRIAL_END)), frozenset()),
+    # A limit, kept on purpose: a checksum past the trial is not read.
+    Sample(
+        "database_encoded_compressed_checksum_past_trial_end",
+        site_with_database(dump_kept_as_base64(ZLIB_PAST_TRIAL_END)),
+        frozenset({amber("db.encoded_compressed", "database.sql")}),
+    ),
     # One trial short of the budget, the real stream is still tried.
     Sample(
         "database_encoded_compressed_budget_left",
@@ -3278,6 +3323,14 @@ SAMPLES: list[Sample] = [
             TarMember(MU_PLUGIN, code("exec($target);")),
             packed=True,
         ),
+        frozenset({red("layout.php_in_media", LONG_FILM), red("loaded.launch_call", MU_PLUGIN)}),
+    ),
+    Sample(
+        # The same with the mu-plugin in a second gzip member: its read starts at a resume point in
+        # the first member and crosses that member's trailer, whose CRC-32 must still be checked
+        # as gzip's and not as zlib's.
+        "tar_gz_reads_past_resume_points_into_a_second_member",
+        tar_gz_in_two_members(TarMember(LONG_FILM, long_film_ending_in_php()), TarMember(MU_PLUGIN, code("exec($target);"))),
         frozenset({red("layout.php_in_media", LONG_FILM), red("loaded.launch_call", MU_PLUGIN)}),
     ),
     Sample(

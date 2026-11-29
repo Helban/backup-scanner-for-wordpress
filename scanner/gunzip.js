@@ -137,9 +137,11 @@ const ZLIB_STREAM_START = Object.freeze({
 });
 
 // Whether `streamBytes`, what follows the two header bytes of a zlib stream or only its start,
-// unpacks without breaking as far as it reaches. The stream may end inside them: then its checksum
-// must be right, and whatever follows the checksum is not read. PHP's gzuncompress reads a string
-// the same way: it refuses a wrong or missing checksum and ignores bytes glued behind a right one.
+// unpacks without breaking as far as it reaches. The stream may end inside them: then its checksum,
+// when its four bytes are there, must be right, and whatever follows the checksum is not read, as
+// PHP's gzuncompress ignores bytes glued behind a right one. A stream cut inside its checksum
+// counts as unpacked, though PHP refuses it: input that runs out looks the same as the start of a
+// longer string.
 // How many trials a copy gets is the caller's to bound (database.js ZLIB_TRIAL_BUDGET). No limit on
 // the output is needed: every 2 bits of input give at most a 258-byte match, so a trial of a few
 // dozen bytes comes out under a hundred KB.

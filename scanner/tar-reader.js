@@ -10,8 +10,9 @@
 // 'L'/'K' records, sizes in base-256, sparse files and the extension blocks of their map), pax
 // ('x' records: path, linkpath, size). What an archive does is decided the way GNU tar 1.35 and
 // Python's tarfile extract it: the first zero block ends the archive, links and directories carry
-// no data whatever their size field says, an unknown type is a regular file. Where the format leaves room to show one thing to a lister and another
-// to an extractor, the entry or the archive carries an anomaly instead of a guess.
+// no data whatever their size field says, an unknown type is a regular file. Where the format
+// leaves room to show one thing to a lister and another to an extractor, the entry or the archive
+// carries an anomaly instead of a guess.
 
 import {
   TYPE_DIRECTORY, TYPE_FILE, TYPE_GNU_LONG_LINK, TYPE_GNU_LONG_NAME, TYPE_GNU_SPARSE, TYPE_HARD_LINK, TYPE_OLD_FILE, TYPE_PAX, TYPE_PAX_GLOBAL,

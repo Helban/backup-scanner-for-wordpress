@@ -89,6 +89,14 @@ GNU_SPARSE = b"S"
 SPARSE_IN_HEADER = 4
 SPARSE_IN_EXTENSION = 21
 SPARSE_PAIR_BYTES = 24
+SPARSE_MAP_AT = 386
+IS_EXTENDED_AT = 482
+REAL_SIZE_AT = 483
+REAL_SIZE_BYTES = 12
+EXTENSION_IS_EXTENDED_AT = 504
+MAGIC_AT = 257
+CHECKSUM_AT = 148
+CHECKSUM_BYTES = 8
 
 
 def gnu_sparse_record(name: str, stretches: list[tuple[int, bytes]], real_size: int) -> bytes:
@@ -100,20 +108,20 @@ def gnu_sparse_record(name: str, stretches: list[tuple[int, bytes]], real_size: 
         raise ValueError("a stretch of a GNU sparse file is a whole number of blocks")
     data = b"".join(body for _, body in stretches)
     block = bytearray(header(TarMember(name, data, type_flag=GNU_SPARSE)))
-    block[257:265] = GNU_MAGIC
+    block[MAGIC_AT:MAGIC_AT + len(GNU_MAGIC)] = GNU_MAGIC
     pairs = [_sparse_pair(at, len(body)) for at, body in [*stretches, (real_size, b"")]]
     head, rest = pairs[:SPARSE_IN_HEADER], pairs[SPARSE_IN_HEADER:]
-    block[386:386 + SPARSE_PAIR_BYTES * len(head)] = b"".join(head)
-    block[482] = 1 if rest else 0
-    block[483:495] = f"{real_size:011o}\x00".encode()
-    block[148:156] = b" " * 8
-    block[148:156] = f"{sum(block):06o}\x00 ".encode()
+    block[SPARSE_MAP_AT:SPARSE_MAP_AT + SPARSE_PAIR_BYTES * len(head)] = b"".join(head)
+    block[IS_EXTENDED_AT] = 1 if rest else 0
+    block[REAL_SIZE_AT:REAL_SIZE_AT + REAL_SIZE_BYTES] = f"{real_size:011o}\x00".encode()
+    block[CHECKSUM_AT:CHECKSUM_AT + CHECKSUM_BYTES] = b" " * CHECKSUM_BYTES
+    block[CHECKSUM_AT:CHECKSUM_AT + CHECKSUM_BYTES] = f"{sum(block):06o}\x00 ".encode()
     extensions = []
     for start in range(0, len(rest), SPARSE_IN_EXTENSION):
         extension = bytearray(BLOCK)
         chunk = rest[start:start + SPARSE_IN_EXTENSION]
         extension[0:SPARSE_PAIR_BYTES * len(chunk)] = b"".join(chunk)
-        extension[504] = 1 if start + SPARSE_IN_EXTENSION < len(rest) else 0
+        extension[EXTENSION_IS_EXTENDED_AT] = 1 if start + SPARSE_IN_EXTENSION < len(rest) else 0
         extensions.append(bytes(extension))
     return bytes(block) + b"".join(extensions) + data
 

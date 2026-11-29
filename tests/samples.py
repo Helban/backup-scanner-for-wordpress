@@ -879,6 +879,16 @@ def letters(count: int) -> bytes:
     return OPAQUE_LETTERS[:count]
 
 
+OPTIONS_NOT_COMPARED = unchecked("db.options_not_compared", "database.sql")
+# One unclaimed row, in WordPress's column order and in the order CREATE_REORDERED declares.
+OPTION_TUPLE = b"(70,'" + UNCLAIMED_NAME + b"','" + letters(1500) + b"','no')"
+OPTION_TUPLE_REORDERED = b"('" + letters(1500) + b"',70,'" + UNCLAIMED_NAME + b"')"
+OPTION_COLUMNS_INSERT = b"INSERT INTO `wp_options` (`option_id`, `option_name`, `option_value`, `autoload`)"
+CREATE_REORDERED = b"CREATE TABLE `wp_options` (\n  `option_value` longtext,\n  `option_id` bigint,\n  `option_name` varchar(191)\n);\n"
+INSERT_REORDERED = b"INSERT INTO `wp_options` VALUES " + OPTION_TUPLE_REORDERED + b";\n"
+NAME_OUTSIDE_ASCII = "zażółć_ustawienia".encode()
+
+
 # Near misses, each with sound deflate behind it, so only the header check refuses them: the
 # window byte with a second byte zlib never writes, a level byte behind another first byte, and
 # 78 9c with random bytes behind it, which no inflater reads (seeded, so the sample never changes).
@@ -3330,12 +3340,157 @@ SAMPLES: list[Sample] = [
         site_with_database(b"CREATE TABLE `wp_options` (\n" + option_row(UNCLAIMED_NAME, letters(1500))),
         frozenset({UNCLAIMED_IN_DUMP}),
     ),
+    # A backup of the database alone has no code to name an option: it says so instead. WPvivid
+    # puts wpvivid_package_info.json beside the dump, BackWPup a manifest and a readme.
     Sample(
-        # A zip of nothing but a dump (WPvivid keeps its database in one) has no file to name an
-        # option, like a dump dropped by itself.
         "database_unclaimed_option_in_a_zip_of_only_the_dump",
         lambda: craft_zip([Member("database.sql", option_row(UNCLAIMED_NAME, letters(1500)))]),
-        frozenset({unchecked("scan.not_wordpress")}),
+        frozenset({unchecked("scan.not_wordpress"), OPTIONS_NOT_COMPARED}),
+    ),
+    Sample(
+        "database_unclaimed_option_in_a_wpvivid_database_part",
+        lambda: craft_zip([
+            Member("database.sql", option_row(UNCLAIMED_NAME, letters(1500))),
+            Member("wpvivid_package_info.json", b'{"dump_db":1,"php_version":"8.3"}'),
+        ]),
+        frozenset({unchecked("scan.not_wordpress"), OPTIONS_NOT_COMPARED}),
+    ),
+    Sample(
+        "database_unclaimed_option_in_a_backwpup_database_part",
+        lambda: craft_zip([
+            Member("database.sql", option_row(UNCLAIMED_NAME, letters(1500))),
+            Member("manifest.json", b'{"job_settings":{"type":["DBDUMP"]}}'),
+            Member("backwpup_readme.txt", b"This backup was created with BackWPup.\n"),
+        ]),
+        frozenset({unchecked("scan.not_wordpress"), OPTIONS_NOT_COMPARED}),
+    ),
+    Sample(
+        # One PHP file is code enough to look in.
+        "database_unclaimed_option_beside_one_php_file",
+        lambda: craft_zip([
+            Member("database.sql", option_row(UNCLAIMED_NAME, letters(1500))),
+            Member("restore.php", b"<?php\necho 'restore';\n"),
+        ]),
+        frozenset({unchecked("scan.not_wordpress"), UNCLAIMED_IN_DUMP}),
+    ),
+    # Shapes of real dumpers and tools, each read: a statement in lower case, Windows line ends
+    # with an empty line, rows indented with a tab (HeidiSQL, Sequel Ace), a line of spaces, rows
+    # that start with their comma, VALUES on the line after the INSERT (Sequel Ace), and a value
+    # written as a hex literal (a binary column under --hex-blob and the PHP dumpers).
+    Sample("database_unclaimed_option_lower_case", site_with_database(b"insert into `wp_options` values " + OPTION_TUPLE + b";\n"), frozenset({UNCLAIMED_IN_DUMP})),
+    Sample(
+        "database_unclaimed_option_windows_line_ends_and_an_empty_line",
+        site_with_database(b"INSERT INTO `wp_options` VALUES\r\n\r\n" + OPTION_TUPLE + b";\r\n"),
+        frozenset({UNCLAIMED_IN_DUMP}),
+    ),
+    Sample(
+        "database_unclaimed_option_tab_indented_rows",
+        site_with_database(OPTION_COLUMNS_INSERT + b" VALUES\n\t(1,'blogname','Site','yes'),\n\t" + OPTION_TUPLE + b";\n"),
+        frozenset({UNCLAIMED_IN_DUMP}),
+    ),
+    Sample(
+        "database_unclaimed_option_after_a_line_of_spaces",
+        site_with_database(b"INSERT INTO `wp_options` VALUES\n   \n" + OPTION_TUPLE + b";\n"),
+        frozenset({UNCLAIMED_IN_DUMP}),
+    ),
+    Sample(
+        "database_unclaimed_option_leading_comma",
+        site_with_database(b"INSERT INTO `wp_options` VALUES\n(1,'blogname','Site','yes')\n," + OPTION_TUPLE + b";\n"),
+        frozenset({UNCLAIMED_IN_DUMP}),
+    ),
+    Sample(
+        "database_unclaimed_option_values_on_the_next_line",
+        site_with_database(OPTION_COLUMNS_INSERT + b"\nVALUES\n\t(1,'blogname','Site','yes'),\n\t" + OPTION_TUPLE + b";\n"),
+        frozenset({UNCLAIMED_IN_DUMP}),
+    ),
+    Sample(
+        # Without its VALUES the next line is no row of the INSERT.
+        "database_unclaimed_option_without_values",
+        site_with_database(OPTION_COLUMNS_INSERT + b"\n" + OPTION_TUPLE + b";\n"),
+        frozenset(),
+    ),
+    Sample(
+        "database_unclaimed_option_hex_literal",
+        site_with_database(b"INSERT INTO `wp_options` VALUES (70,'" + UNCLAIMED_NAME + b"',0x" + letters(1500).hex().encode() + b",'no');\n"),
+        frozenset({UNCLAIMED_IN_DUMP}),
+    ),
+    Sample(
+        # A field that only starts like a hex literal is a number: no letters taken from it.
+        "database_unclaimed_option_hex_literal_one_letter_short",
+        site_with_database(b"INSERT INTO `wp_options` VALUES (70,'" + UNCLAIMED_NAME + b"',0x" + letters(OPTION_RUN_LETTERS - 1).hex().encode() + b",'no');\n"),
+        frozenset(),
+    ),
+    # A table name further into its line than any statement writes it is passed over, whether the
+    # line reaches the reader whole or cut.
+    Sample(
+        "database_unclaimed_option_table_name_far_into_its_line",
+        site_with_database(b"INSERT INTO" + b" " * 300 + b"`wp_options` VALUES " + OPTION_TUPLE + b";\n"),
+        frozenset(),
+    ),
+    # CREATE TABLE as dumpers write it: columns in double quotes (--compatible=ansi), IF NOT EXISTS
+    # (Duplicator, phpMyAdmin), Windows line ends. The first CREATE TABLE of a table stands until a
+    # DROP TABLE of it; one of another database is another table.
+    Sample(
+        "database_unclaimed_option_ansi_create_table",
+        site_with_database(
+            b'CREATE TABLE "wp_options" (\n  "option_value" longtext,\n  "option_id" bigint,\n  "option_name" varchar(191)\n);\n'
+            b'INSERT INTO "wp_options" VALUES ' + OPTION_TUPLE_REORDERED + b";\n",
+        ),
+        frozenset({UNCLAIMED_IN_DUMP}),
+    ),
+    Sample(
+        "database_unclaimed_option_create_table_if_not_exists",
+        site_with_database(CREATE_REORDERED.replace(b"CREATE TABLE", b"CREATE TABLE IF NOT EXISTS") + INSERT_REORDERED),
+        frozenset({UNCLAIMED_IN_DUMP}),
+    ),
+    Sample(
+        "database_unclaimed_option_create_table_with_windows_line_ends",
+        site_with_database((CREATE_REORDERED + INSERT_REORDERED).replace(b"\n", b"\r\n")),
+        frozenset({UNCLAIMED_IN_DUMP}),
+    ),
+    Sample(
+        "database_unclaimed_option_second_create_table_does_not_count",
+        site_with_database(CREATE_REORDERED + b"CREATE TABLE IF NOT EXISTS `wp_options` (\n  `x` int\n);\n" + INSERT_REORDERED),
+        frozenset({UNCLAIMED_IN_DUMP}),
+    ),
+    Sample(
+        "database_unclaimed_option_create_table_after_drop_table",
+        site_with_database(
+            b"CREATE TABLE `wp_options` (\n  `x` int\n);\nDROP TABLE IF EXISTS `wp_options`;\n" + CREATE_REORDERED + INSERT_REORDERED,
+        ),
+        frozenset({UNCLAIMED_IN_DUMP}),
+    ),
+    Sample(
+        "database_unclaimed_option_create_table_of_another_database",
+        site_with_database(b"CREATE TABLE `scratch`.`wp_options` (\n  `x` int\n);\n" + option_row(UNCLAIMED_NAME, letters(1500))),
+        frozenset({UNCLAIMED_IN_DUMP}),
+    ),
+    Sample(
+        # Past MySQL's 4,096 columns a CREATE TABLE is no table: its columns are not kept.
+        "database_unclaimed_option_create_table_past_the_column_limit",
+        site_with_database(
+            b"CREATE TABLE `wp_options` (\n" + b"".join(b"  `c%d` int,\n" % column for column in range(4097)) + b");\n"
+            + option_row(UNCLAIMED_NAME, letters(1500)),
+        ),
+        frozenset({UNCLAIMED_IN_DUMP}),
+    ),
+    Sample(
+        # Past 1,024 tables a new one is not remembered and has WordPress's order.
+        "database_unclaimed_option_create_table_past_the_table_limit",
+        site_with_database(
+            b"".join(b"CREATE TABLE `t%doptions` (\n  `x` int\n);\n" % table for table in range(1024))
+            + b"CREATE TABLE `wp_options` (\n  `x` int\n);\n" + option_row(UNCLAIMED_NAME, letters(1500)),
+        ),
+        frozenset({UNCLAIMED_IN_DUMP}),
+    ),
+    Sample(
+        # The name a file of the copy holds in UTF-8 is the name the dump holds, byte for byte.
+        "database_claimed_option_outside_ascii",
+        site_with_database(
+            option_row(NAME_OUTSIDE_ASCII, letters(1500)),
+            Member(UPLOADS + "acme-notes.txt", b"Uses " + NAME_OUTSIDE_ASCII + b".\n"),
+        ),
+        frozenset(),
     ),
     # A name of one letter stands in nearly any file ("e" does in the sample's wp-config.php); an
     # empty name stands nowhere.

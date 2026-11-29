@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Options that hold a long base64 value and whose name no text file of the copy mentions. A
-// plugin names its options in its code, even when it builds the full name at run time, so the
-// first NAME_KEY_LENGTH characters of an honest option's name stand in some file of the copy; an
-// option holding kilobytes of base64 that nothing in the copy names is read, if at all, by code
-// that is not in the copy's files. option-rows.js finds the options in the dump; this module looks
+// plugin names its options in its code, and when it builds the full name at run time it mostly
+// starts from a fixed prefix of NAME_KEY_LENGTH characters or more, so the start of an honest
+// option's name nearly always stands in some file of the copy (docs/rules.md names the
+// exceptions); an option holding kilobytes of base64 that nothing in the copy names is read, if at
+// all, by code that is not in the copy's files. option-rows.js finds the options in the dump; this module looks
 // for their names in the copy's files. How often honest sites hold such options, and how the rule
 // is gone around, is in docs/rules.md, "An option nobody names". Worker side only.
 
@@ -27,15 +28,18 @@ export const CLAIM_FILE_LIMIT_BYTES = 8 * 1024 * 1024;
 
 export const keyOf = (name) => name.slice(0, NAME_KEY_LENGTH);
 
-// The keys among `keys` that stand in none of the copy's text files; whether the search read every
-// file (false when CLAIM_SEARCH_TIME_MS ran out first); and how many text files the copy has, 0 for
-// a copy of nothing but a dump, where no name can be claimed.
+// Whether the copy holds any PHP file, that is any code that could name an option. A backup of the
+// database alone often carries a text file or two beside the dump (WPvivid's
+// wpvivid_package_info.json, BackWPup's manifest.json), and those name no option.
+export const holdsCode = (entries) => entries.some((entry) => !entry.isDirectory && entry.name.toLowerCase().endsWith('.php'));
+
+// The keys among `keys` that stand in none of the copy's text files, and whether the search read
+// every file (false when CLAIM_SEARCH_TIME_MS ran out first).
 export const findUnclaimedKeys = async (container, keys) => {
   const search = createPieceSearch(keys);
   const deadline = performance.now() + CLAIM_SEARCH_TIME_MS;
-  const files = [...claimFiles(container.archive.entries)];
   let isComplete = true;
-  for (const entry of files) {
+  for (const entry of claimFiles(container.archive.entries)) {
     if (search.isDone()) break;
     if (performance.now() > deadline) {
       isComplete = false;
@@ -48,11 +52,7 @@ export const findUnclaimedKeys = async (container, keys) => {
       if (performance.now() <= deadline) search.feed(piece);
     });
   }
-  return {
-    unclaimed: keys.filter((key) => !search.found(key)),
-    isComplete: isComplete && performance.now() <= deadline,
-    textFiles: files.length,
-  };
+  return { unclaimed: keys.filter((key) => !search.found(key)), isComplete: isComplete && performance.now() <= deadline };
 };
 
 const claimFiles = function* claimFiles(entries) {

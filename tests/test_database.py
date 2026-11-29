@@ -5,7 +5,8 @@ import time
 
 from samples import (
     DUMP_ENCODED_ARCHIVE, DUMP_ENCODED_CODE, DUMP_ENCODED_PROGRAM, DUMP_ENCODED_PROGRAM_IN_JSON, DUMP_EVAL, DUMP_ROWS,
-    CLAIMED_NAME, OPAQUE_LETTERS, OPTION_RUN_LETTERS, ROW_PHP_TEXT, ROW_PROGRAM_TEXT, SAMPLES_BY_NAME, UNCLAIMED_NAME,
+    CLAIMED_NAME, OPAQUE_LETTERS, OPTION_COLUMNS_INSERT, OPTION_RUN_LETTERS, ROW_PHP_TEXT, ROW_PROGRAM_TEXT, SAMPLES_BY_NAME,
+    UNCLAIMED_NAME,
     ZLIB_BUDGET, gzip_members, in_lines, letters, option_row, site_with_database,
 )
 from zipcraft import Member, craft_zip
@@ -263,6 +264,14 @@ def test_options_past_the_candidate_limit_count_as_unclaimed(scan_patched):
     assert found == [{"options": 1, "unsearched": 1, "example": "", "search": "done", **MEASURE}]
 
 
+def test_a_copy_without_code_counts_every_option(scan_patched):
+    """A backup of the database alone names every long option it holds, those past the limit too."""
+    dump = option_row(CLAIMED_NAME, letters(1500)) + option_row(UNCLAIMED_NAME, letters(1500))
+    report = scan_patched(craft_zip([Member("database.sql", dump)]), ONE_CANDIDATE)
+    found = [entry["params"] for entry in report["findings"] if entry["rule"] == "db.options_not_compared"]
+    assert found == [{"options": 2, "example": CLAIMED_NAME.decode(), "letters": OPTION_RUN_LETTERS}]
+
+
 def test_rows_sharing_a_key_take_one_place_under_the_limit(scan_patched):
     """Two claimed rows with one key take one place, so the unclaimed row after them is the only one
     past the limit, and the claimed ones are not counted as unclaimed."""
@@ -353,6 +362,11 @@ OPTION_BAITS = [
     # An open statement, then lines of rows; and then nothing but empty lines, each one decided.
     "INSERT INTO `wp_options` VALUES\n" + "(1,'n','QQQQ','no'),\n" * 200,
     "INSERT INTO `wp_options` VALUES\n" + "\n" * 400,
+    # Lines of one bracket inside an open statement, each a row begun; a value as a hex literal; a
+    # CREATE TABLE that never ends, whose columns stop being kept past MySQL's limit.
+    "INSERT INTO `wp_options` VALUES\n" + "(\n" * 400,
+    "INSERT INTO `wp_options` VALUES (1,'n',0x" + "51" * 1000 + ",'no');\n",
+    "CREATE TABLE `wp_options` (\n" + " `` \n" * 5000,
 ]
 OPTION_BAIT_SLOWDOWN_LIMIT = 6
 
@@ -384,6 +398,28 @@ def test_a_dump_cut_anywhere_reads_the_same(page, site_url):
     assert all(read == EXPECTED for read in summaries), next(
         (cut, read) for cut, read in zip([*cuts, "pieces of 97 bytes"], summaries, strict=True) if read != EXPECTED
     )
+
+
+# Option rows whose reading spans lines or depends on where the table's name stands: a name too far
+# into its line to count, VALUES on the next line, a value as a hex literal.
+OPTION_SHAPES = (
+    b"INSERT INTO" + b" " * 300 + b"`wp_options` VALUES (70,'far_name','" + letters(1500) + b"','no');\n"
+    + OPTION_COLUMNS_INSERT + b"\nVALUES\n\t(71,'sequel_name','" + letters(1500) + b"','no');\n"
+    + b"INSERT INTO `wp_options` VALUES (72,'hex_name',0x" + letters(1500).hex().encode() + b",'no');\n"
+).decode()
+OPTION_SHAPES_READ = {
+    "candidates": [{"key": "sequel_n", "example": "sequel_name", "rows": 1}, {"key": "hex_name", "example": "hex_name", "rows": 1}],
+    "beyond": 0,
+}
+OPTION_SHAPES_CUT_STEP = 41
+
+
+def test_option_rows_read_the_same_cut_anywhere(page, site_url):
+    page.goto(site_url)
+    cuts = list(range(1, len(OPTION_SHAPES), OPTION_SHAPES_CUT_STEP))
+    summaries = page.evaluate(READ_IN_PIECES, {"dump": OPTION_SHAPES, "cuts": cuts, "pieceBytes": 7})
+    wrong = [(cut, read["encodedOptions"]) for cut, read in zip([*cuts, "pieces of 7 bytes"], summaries, strict=True) if read["encodedOptions"] != OPTION_SHAPES_READ]
+    assert wrong == []
 
 
 def test_a_packed_dump_is_unpacked_only_to_the_limit(scan_patched):

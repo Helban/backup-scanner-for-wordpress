@@ -578,6 +578,16 @@ const FINDING_TEXT = new Map([
       ? `Strony zapisane w bazie ładują skrypty z obcego hosta: ${params.get('example')}. Sprawdź, czy powinien tam być.`
       : `Strony zapisane w bazie ładują skrypty z obcych hostów (${formatCount(params.get('hosts') ?? 0)}): ${params.get('example')}. Sprawdź, czy każdy z nich powinien tam być.`
   )],
+  ['db.options_not_compared', (params) => {
+    const options = params.get('options') ?? 0;
+    const example = String(params.get('example') ?? '');
+    const letters = params.get('letters') ?? 0;
+    const run = `co najmniej ${formatCount(letters)} ${plural(letters, { one: 'znak', few: 'znaki', many: 'znaków' })} tekstu base64`;
+    const held = options === 1
+      ? `Opcja w bazie${example === '' ? '' : ` ${example}`} trzyma ${run}`
+      : `Opcje w bazie, które trzymają ${run}: ${formatCount(options)}${example === '' ? '' : ` (jedna z nich: ${example})`}`;
+    return `${held}. W kopii nie ma żadnego pliku PHP, więc skaner nie mógł sprawdzić, czy jakiś kod ${options === 1 ? 'ją odczytuje' : 'je odczytuje'}. Zeskanuj też kopię plików strony.`;
+  }],
   ['db.not_found', () => 'W kopii nie ma zrzutu bazy (.sql, .sql.gz ani -db.gz z UpdraftPlusa), więc baza nie została sprawdzona.'],
   ['text.ai_instruction', (params) => (
     `Zawiera zdanie skierowane do asystenta AI, który czyta kopię („${params.get('what')}”). To, co plik mówi sam o sobie, niczego nie dowodzi. Ktoś liczył na to, że przeczyta to AI.`

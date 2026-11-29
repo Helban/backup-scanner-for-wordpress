@@ -1549,9 +1549,15 @@ TAR_MUTATIONS: list[Mutation] = [
     ),
     Mutation(
         "missing plugins said for a dump alone", ENGINE,
-        "const NEEDS_THE_COPY = new Set(['db.active_plugin_missing']);",
-        "const NEEDS_THE_COPY = new Set([]);",
+        "const NEEDS_THE_COPY = new Set(['db.active_plugin_missing', 'db.options_not_compared']);",
+        "const NEEDS_THE_COPY = new Set(['db.options_not_compared']);",
         (sample("dump_alone_plain"),),
+    ),
+    Mutation(
+        "options without code said twice for a dump alone", ENGINE,
+        "const NEEDS_THE_COPY = new Set(['db.active_plugin_missing', 'db.options_not_compared']);",
+        "const NEEDS_THE_COPY = new Set(['db.active_plugin_missing']);",
+        (sample("dump_alone_unclaimed_option"),),
     ),
     Mutation("dump alone not said", ENGINE, "  reporter.report('scan.dump_only', '', {});\n", "", (sample("dump_alone_packed"),)),
     Mutation("tar in the copy not opened", ENGINE, "if (!isZipKind(kind) && !TAR_KINDS.has(kind)) {", "if (!isZipKind(kind)) {", (sample("nested_tar"), sample("nested_tar_gz"))),
@@ -1608,95 +1614,200 @@ TAR_MUTATIONS: list[Mutation] = [
 
 OPTION_ROWS = "scanner/option-rows.js"
 UNCLAIMED_OPTIONS = "scanner/unclaimed-options.js"
+OPTION_TABLES = "scanner/option-tables.js"
+OPTION_ROW_LEXER = "scanner/option-row-lexer.js"
 DATABASE_TEST = "test_database.py::"
 # An options row holding a long base64 run whose name no text file of the copy mentions.
 UNCLAIMED_OPTION_MUTATIONS: list[Mutation] = [
     Mutation("unclaimed options never reported", DATABASE, "  if (keys.length === 0) return;", "  return;", (sample("database_unclaimed_option"),)),
     Mutation(
-        "every long option taken as unclaimed", UNCLAIMED_OPTIONS, "    unclaimed: keys.filter((key) => !search.found(key)),",
-        "    unclaimed: keys,", (sample("database_claimed_option"), sample("database_unclaimed_option_in_two_dumps")),
+        "every long option taken as unclaimed", UNCLAIMED_OPTIONS, "  return { unclaimed: keys.filter((key) => !search.found(key)),",
+        "  return { unclaimed: keys,", (sample("database_claimed_option"), sample("database_unclaimed_option_in_two_dumps")),
     ),
     Mutation(
         "the whole name looked for", UNCLAIMED_OPTIONS, "export const keyOf = (name) => name.slice(0, NAME_KEY_LENGTH);",
         "export const keyOf = (name) => name;", (sample("database_claimed_option"),),
     ),
     Mutation(
-        "a run of exactly the limit passed over", OPTION_ROWS, "value.longest() >= OPTION_RUN_LETTERS", "value.longest() > OPTION_RUN_LETTERS",
+        "a run of exactly the limit passed over", OPTION_ROW_LEXER, "value.longest() >= OPTION_RUN_LETTERS", "value.longest() > OPTION_RUN_LETTERS",
         (sample("database_unclaimed_option_at_the_limit"),),
     ),
     Mutation(
-        "a run one short of the limit taken", OPTION_ROWS, "export const OPTION_RUN_LETTERS = 1024;", "export const OPTION_RUN_LETTERS = 1023;",
+        "a run one short of the limit taken", OPTION_ROW_LEXER, "export const OPTION_RUN_LETTERS = 1024;", "export const OPTION_RUN_LETTERS = 1023;",
         (sample("database_unclaimed_option_one_letter_short"),),
     ),
     Mutation(
-        "line breaks end a run", OPTION_ROWS, "      if (character === '\\n' || character === '\\r') return;\n", "",
+        "line breaks end a run", OPTION_ROW_LEXER, "      if (character === '\\n' || character === '\\r') return;\n", "",
         (sample("database_unclaimed_option_broken_into_lines"),),
     ),
     Mutation(
-        "JSON's escaped slash ends a run", OPTION_ROWS, "        if (character !== '/') current = 0;", "        current = 0;",
+        "JSON's escaped slash ends a run", OPTION_ROW_LEXER, "        if (character !== '/') current = 0;", "        current = 0;",
         (sample("database_unclaimed_option_broken_into_lines"),),
     ),
     Mutation(
-        "JSON's escaped line breaks end a run", OPTION_ROWS, "        if (character === 'n' || character === 'r') return;\n", "",
+        "JSON's escaped line breaks end a run", OPTION_ROW_LEXER, "        if (character === 'n' || character === 'r') return;\n", "",
         (sample("database_unclaimed_option_json_lines"),),
     ),
     Mutation(
-        "a doubled quote ends the value", OPTION_ROWS, "          if (character === quote) {\n            take(character);\n            continue;\n          }\n", "",
+        "a doubled quote ends the value", OPTION_ROW_LEXER, "          if (character === quote) {\n            take(character);\n            continue;\n          }\n", "",
         (sample("database_unclaimed_option_doubled_quote_in_value"),),
     ),
     Mutation(
-        "double quotes not read as strings", OPTION_ROWS, "    if (character === '\\'' || character === '\"') quote = character;",
-        "    if (character === '\\'') quote = character;",
+        "double quotes not read as strings", OPTION_ROW_LEXER, "    if (character === '\\'' || character === '\"') {\n      quote = character;",
+        "    if (character === '\\'') {\n      quote = character;",
         (sample("database_unclaimed_option_duplicator"),),
     ),
     Mutation(
-        "a table name in double quotes not read", OPTION_ROWS, "const IDENTIFIER = '(?:`[^`]*`|\"[^\"]*\"|[\\\\w$]+)';",
-        "const IDENTIFIER = '(?:`[^`]*`|[\\\\w$]+)';", (sample("database_unclaimed_option_ansi"),),
+        "a table name in double quotes not read", OPTION_TABLES, "export const IDENTIFIER = '(?:`[^`]*`|\"[^\"]*\"|[\\\\w$]+)';",
+        "export const IDENTIFIER = '(?:`[^`]*`|[\\\\w$]+)';", (sample("database_unclaimed_option_ansi"),),
     ),
     Mutation(
-        "the column list ignored", OPTION_ROWS, ": columnsOf(insert[2].split(','));", ": DEFAULT_COLUMNS;",
+        "the column list ignored", OPTION_ROWS, ": columnsOf(insert[3].split(','));", ": { name: 1, value: 2 };",
         (sample("database_unclaimed_option_columns"),),
     ),
     Mutation(
-        "a column list without the names read in WordPress's order", OPTION_ROWS, "  return name < 0 || value < 0 ? null : { name, value };",
+        "a column list without the names read in WordPress's order", OPTION_TABLES, "  return name < 0 || value < 0 ? null : { name, value };",
         "  return name < 0 || value < 0 ? DEFAULT_COLUMNS : { name, value };", (sample("database_unclaimed_option_without_the_columns"),),
     ),
     Mutation(
-        "rows on the lines after VALUES not read", OPTION_ROWS, "      row.startLine(statement.columns);\n      row.read(head);\n      return 'rows';",
-        "      return 'skip';",
+        "indented rows on the lines after VALUES not read", OPTION_ROWS, "      return openRows(statement.columns, head);", "      return 'skip';",
+        (sample("database_unclaimed_option_updraftplus"), sample("database_unclaimed_option_tab_indented_rows")),
+    ),
+    Mutation(
+        "rows at the start of their line not read", OPTION_ROWS, "          row.startLine(statement.columns);\n          mode = 'rows';", "          mode = 'skip';",
         (sample("database_unclaimed_option_row_per_line"),),
     ),
     Mutation(
-        "rows after a space not read", OPTION_ROWS, "const ROW_START = /^[ \\t]*\\(/;", "const ROW_START = /^\\(/;",
+        "rows after a space not read", OPTION_ROWS,
+        "  while (first < end && (text[first] === ' ' || text[first] === '\\t')) first += 1;", "  while (first < end && text[first] === '\\t') first += 1;",
         (sample("database_unclaimed_option_updraftplus"),),
     ),
     Mutation(
+        "rows that start with their comma not read", OPTION_ROWS, "const ROW_START = /^[ \\t]*,?[ \\t]*\\(/;", "const ROW_START = /^[ \\t]*\\(/;",
+        (sample("database_unclaimed_option_leading_comma"),),
+    ),
+    Mutation(
+        "a line that starts with a comma passed over", OPTION_ROWS, "const MAY_GO_ON = new Set(['(', ',', '-', '#', '/', '\\r']);",
+        "const MAY_GO_ON = new Set(['(', '-', '#', '/', '\\r']);", (sample("database_unclaimed_option_leading_comma"),),
+    ),
+    Mutation(
         "an options statement left open across tables", OPTION_ROWS,
-        "    if (mode !== 'comment') statement.isOpen = mode === 'rows' && row.endsOpen();",
-        "    if (mode !== 'comment') statement.isOpen = statement.isOpen || (mode === 'rows' && row.endsOpen());",
+        "      statement.isOpen = mode === 'rows' && row.endsOpen();",
+        "      statement.isOpen = statement.isOpen || (mode === 'rows' && row.endsOpen());",
         (sample("database_unclaimed_option_after_another_table"),),
     ),
     Mutation(
-        "a statement never ended", OPTION_ROWS, "    endsOpen: () => !isEnded,", "    endsOpen: () => true,",
+        "a statement never ended", OPTION_ROW_LEXER, "    endsOpen: () => !isEnded,", "    endsOpen: () => true,",
         (sample("database_unclaimed_option_after_another_table"),),
     ),
     Mutation(
-        "a comment line ends the statement", OPTION_ROWS, "      if (!ROW_START.test(head)) return COMMENT_LINE.test(head) ? 'comment' : 'skip';",
-        "      if (!ROW_START.test(head)) return 'skip';", (sample("database_unclaimed_option_after_a_comment_line"),),
+        "a comment line ends the statement", OPTION_ROWS, "!ROW_START.test(head)) return COMMENT_LINE.test(head) ? 'comment' : 'skip';",
+        "!ROW_START.test(head)) return 'skip';", (sample("database_unclaimed_option_after_a_comment_line"),),
     ),
     Mutation(
-        "a bracket in a field ends the row", OPTION_ROWS, "    else if (character === ')' && depth === 1) endRow();",
-        "    else if (character === ')') endRow();", (sample("database_unclaimed_option_replace_value"),),
+        "a row that starts with its comma taken by the bracket shortcut alone", OPTION_ROWS,
+        "      if (head[first] !== '(' && !ROW_START.test(head))", "      if (head[first] !== '(')",
+        (sample("database_unclaimed_option_leading_comma"),),
     ),
     Mutation(
-        "VALUE not read", OPTION_ROWS, "values?\\\\b[ \\\\t]*`", "values\\\\b[ \\\\t]*`", (sample("database_unclaimed_option_replace_value"),),
+        "a bracket in a field ends the row", OPTION_ROW_LEXER, "    } else if (character === ')' && depth === 1) {\n      endRow();",
+        "    } else if (character === ')') {\n      endRow();", (sample("database_unclaimed_option_replace_value"),),
+    ),
+    Mutation(
+        "VALUE not read", OPTION_ROWS, "(?:(values?)\\\\b", "(?:(values)\\\\b", (sample("database_unclaimed_option_replace_value"),),
     ),
     Mutation(
         "REPLACE not read", OPTION_ROWS, "(?:insert|replace)[ \\\\t]+", "(?:insert)[ \\\\t]+", (sample("database_unclaimed_option_replace_value"),),
     ),
     Mutation(
-        "the database in front of the table not read", OPTION_ROWS, "  + `(?:${IDENTIFIER}[ \\\\t]*\\\\.[ \\\\t]*)?(${IDENTIFIER})",
-        "  + `(${IDENTIFIER})", (sample("database_unclaimed_option_replace_value"),),
+        "the database in front of the table not read", OPTION_ROWS, "const TABLE = `(?:(${IDENTIFIER})[ \\\\t]*\\\\.[ \\\\t]*)?(${IDENTIFIER})`;",
+        "const TABLE = `(?:(x)y)?(${IDENTIFIER})`;", (sample("database_unclaimed_option_replace_value"),),
+    ),
+    Mutation(
+        "a CREATE TABLE of another database taken for this one", OPTION_TABLES,
+        "  return database === undefined ? bare : `${database.replace(IDENTIFIER_QUOTES, '').toLowerCase()}.${bare}`;", "  return bare;",
+        (sample("database_unclaimed_option_create_table_of_another_database"),),
+    ),
+    Mutation(
+        "VALUES on the next line not read", OPTION_ROWS, "      if (insert[4] === undefined) {", "      if (false) {",
+        (sample("database_unclaimed_option_values_on_the_next_line"),),
+    ),
+    Mutation(
+        "a line after an INSERT without VALUES read as rows", OPTION_ROWS, "const VALUES_LINE = /^[ \\t]*values?\\b[ \\t]*/i;",
+        "const VALUES_LINE = /^[ \\t]*/i;", (sample("database_unclaimed_option_without_values"),),
+    ),
+    Mutation(
+        "the VALUES line passed over", OPTION_ROWS, "    if (first === end || tables.isReading() || statement.isAwaitingValues) return false;",
+        "    if (first === end || tables.isReading()) return false;", (sample("database_unclaimed_option_values_on_the_next_line"),),
+    ),
+    Mutation(
+        "a hex literal not read", OPTION_ROW_LEXER, "    if (depth === 1 && hex.read(character)) return;\n", "",
+        (sample("database_unclaimed_option_hex_literal"),),
+    ),
+    Mutation(
+        "each hex digit taken as a letter", OPTION_ROW_LEXER,
+        "        if (high < 0) {\n          high = digit;\n        } else {\n          onByte(String.fromCharCode(high * 16 + digit));\n          high = -1;\n        }",
+        "        onByte(character);",
+        (sample("database_unclaimed_option_hex_literal_one_letter_short"),),
+    ),
+    Mutation(
+        "lower-case statements passed over", OPTION_ROWS, "const MAY_START_STATEMENT = new Set(['i', 'I', 'r', 'R', 'c', 'C', 'd', 'D']);",
+        "const MAY_START_STATEMENT = new Set(['I', 'R', 'C', 'D']);", (sample("database_unclaimed_option_lower_case"),),
+    ),
+    Mutation(
+        "DROP TABLE not read", OPTION_ROWS, "    if (drop !== null) tables.drop(tableKeyOf(drop[1], drop[2]));\n", "",
+        (sample("database_unclaimed_option_create_table_after_drop_table"),),
+    ),
+    Mutation(
+        "the last CREATE TABLE of a table counts", OPTION_TABLES, "      if (shapes.has(table) || shapes.size >= TABLES_LIMIT) return;",
+        "      if (shapes.size >= TABLES_LIMIT) return;", (sample("database_unclaimed_option_second_create_table_does_not_count"),),
+    ),
+    Mutation(
+        "tables remembered without a limit", OPTION_TABLES, "      if (shapes.has(table) || shapes.size >= TABLES_LIMIT) return;",
+        "      if (shapes.has(table)) return;", (sample("database_unclaimed_option_create_table_past_the_table_limit"),),
+    ),
+    Mutation(
+        "columns kept without a limit", OPTION_TABLES, "      if (reading.columns.length > COLUMNS_LIMIT) reading = null;\n", "",
+        (sample("database_unclaimed_option_create_table_past_the_column_limit"),),
+    ),
+    Mutation(
+        "an empty line with a carriage return ends an open statement", OPTION_ROWS,
+        "const MAY_GO_ON = new Set(['(', ',', '-', '#', '/', '\\r']);", "const MAY_GO_ON = new Set(['(', ',', '-', '#', '/']);",
+        (sample("database_unclaimed_option_windows_line_ends_and_an_empty_line"),),
+    ),
+    Mutation(
+        "a line of spaces ends an open statement by its first character", OPTION_ROWS, "MAY_GO_ON.has(head[first] ?? '\\r')", "MAY_GO_ON.has(head[first] ?? 'x')",
+        (sample("database_unclaimed_option_after_a_line_of_spaces"),),
+    ),
+    Mutation(
+        "rows indented with a tab passed over", OPTION_ROWS,
+        "  while (first < end && (text[first] === ' ' || text[first] === '\\t')) first += 1;", "  while (first < end && text[first] === ' ') first += 1;",
+        (sample("database_unclaimed_option_tab_indented_rows"),),
+    ),
+    Mutation(
+        "a line of spaces ends an open statement", OPTION_ROWS, "const COMMENT_LINE = /^[ \\t]*(?:--|#|\\/\\*.*\\*\\/[ \\t;]*\\r?$|\\r?$)/;",
+        "const COMMENT_LINE = /^[ \\t]*(?:--|#|\\/\\*.*\\*\\/[ \\t;]*\\r?$)/;", (sample("database_unclaimed_option_after_a_line_of_spaces"),),
+    ),
+    Mutation(
+        "a CREATE TABLE in double quotes read without its columns", OPTION_TABLES, "const COLUMN_LINE = /^[ \\t]+(`[^`]*`|\"[^\"]*\"|\\w+)[ \\t]/;",
+        "const COLUMN_LINE = /^[ \\t]+(`[^`]*`|\\w+)[ \\t]/;", (sample("database_unclaimed_option_ansi_create_table"),),
+    ),
+    Mutation(
+        "CREATE TABLE IF NOT EXISTS not read", OPTION_ROWS, "create[ \\\\t]+table[ \\\\t]+(?:if[ \\\\t]+not[ \\\\t]+exists[ \\\\t]+)?", "create[ \\\\t]+table[ \\\\t]+",
+        (sample("database_unclaimed_option_create_table_if_not_exists"),),
+    ),
+    Mutation(
+        "a CREATE TABLE with Windows line ends not read", OPTION_ROWS, "[ \\\\t]*\\\\([ \\\\t]*\\\\r?$`, 'i');", "[ \\\\t]*\\\\([ \\\\t]*$`, 'i');",
+        (sample("database_unclaimed_option_create_table_with_windows_line_ends"),),
+    ),
+    Mutation(
+        "a table name past the reach read when the line comes cut", OPTION_ROWS,
+        "    if (!MAY_START_STATEMENT.has(head[first]) || !OPTIONS_WORD.test(head.slice(first, first + TABLE_NAME_REACH))) return 'skip';\n", "",
+        (DATABASE_TEST + "test_option_rows_read_the_same_cut_anywhere",),
+    ),
+    Mutation(
+        "a copy's files read in UTF-8", UNCLAIMED_OPTIONS, "const SINGLE_BYTE = new TextDecoder('latin1');", "const SINGLE_BYTE = new TextDecoder('utf-8');",
+        (sample("database_claimed_option_outside_ascii"),),
     ),
     Mutation(
         "rows of any table read", OPTION_ROWS, "const OPTIONS_TABLE = /options$/;", "const OPTIONS_TABLE = /./;",
@@ -1744,15 +1855,15 @@ UNCLAIMED_OPTION_MUTATIONS: list[Mutation] = [
         (sample("database_unclaimed_option_named_in_a_large_file"),),
     ),
     Mutation(
-        "a search out of time called complete", UNCLAIMED_OPTIONS, "    isComplete: isComplete && performance.now() <= deadline,",
-        "    isComplete: true,", (DATABASE_TEST + "test_a_search_out_of_time_says_so",),
+        "a search out of time called complete", UNCLAIMED_OPTIONS, "isComplete: isComplete && performance.now() <= deadline };",
+        "isComplete: true };", (DATABASE_TEST + "test_a_search_out_of_time_says_so",),
     ),
     Mutation(
-        "the end of a statement kept for the next one", OPTION_ROWS, "      columns = lineColumns;\n      isEnded = false;\n", "      columns = lineColumns;\n",
+        "the end of a statement kept for the next one", OPTION_ROW_LEXER, "      columns = lineColumns;\n      isEnded = false;\n", "      columns = lineColumns;\n",
         (sample("database_unclaimed_option_in_the_second_statement"),),
     ),
     Mutation(
-        "either quote ends a string", OPTION_ROWS, "    } else if (character === quote) {\n      isQuoteAfter = true;",
+        "either quote ends a string", OPTION_ROW_LEXER, "    } else if (character === quote) {\n      isQuoteAfter = true;",
         "    } else if (character === '\\'' || character === '\"') {\n      isQuoteAfter = true;",
         (sample("database_unclaimed_option_double_quote_inside"),),
     ),
@@ -1769,7 +1880,8 @@ UNCLAIMED_OPTION_MUTATIONS: list[Mutation] = [
         "const COMMENT_LINE = /^/;", (sample("database_unclaimed_option_after_another_statement_line"),),
     ),
     Mutation(
-        "a comma in brackets separates fields", OPTION_ROWS, "    else if (character === ',' && depth === 1) field += 1;", "    else if (character === ',') field += 1;",
+        "a comma in brackets separates fields", OPTION_ROW_LEXER, "    } else if (character === ',' && depth === 1) {\n      field += 1;",
+        "    } else if (character === ',') {\n      field += 1;",
         (sample("database_unclaimed_option_concatenated"),),
     ),
     Mutation(
@@ -1777,8 +1889,8 @@ UNCLAIMED_OPTION_MUTATIONS: list[Mutation] = [
         (sample("database_unclaimed_option_in_a_copy_of_the_table"),),
     ),
     Mutation(
-        "the table name compared in its case", OPTION_ROWS, "const tableKeyOf = (identifier) => identifier.replace(IDENTIFIER_QUOTES, '').toLowerCase();",
-        "const tableKeyOf = (identifier) => identifier.replace(IDENTIFIER_QUOTES, '');",
+        "the table name compared in its case", OPTION_TABLES, "  const bare = table.replace(IDENTIFIER_QUOTES, '').toLowerCase();",
+        "  const bare = table.replace(IDENTIFIER_QUOTES, '');",
         (sample("database_unclaimed_option_upper_case_table"),),
     ),
     Mutation(
@@ -1790,7 +1902,7 @@ UNCLAIMED_OPTION_MUTATIONS: list[Mutation] = [
         (sample("database_unclaimed_option_indented_low_priority"),),
     ),
     Mutation(
-        "a JSON escape of another letter kept in the run", OPTION_ROWS, "        if (character !== '/') current = 0;\n      } else if", "      } else if",
+        "a JSON escape of another letter kept in the run", OPTION_ROW_LEXER, "        if (character !== '/') current = 0;\n      } else if", "      } else if",
         (sample("database_unclaimed_option_json_unicode_escape"),),
     ),
     Mutation(
@@ -1798,20 +1910,34 @@ UNCLAIMED_OPTION_MUTATIONS: list[Mutation] = [
         (sample("database_claimed_option_in_an_upper_case_file_name"),),
     ),
     Mutation(
-        "the rest of a line after its end read as rows", OPTION_ROWS, "      if (isEnded) return;\n", "",
+        "the rest of a line after its end read as rows", OPTION_ROW_LEXER, "      if (isEnded) return;\n", "",
         (sample("database_unclaimed_option_after_the_end_on_its_line"),),
     ),
     Mutation(
-        "the dump's CREATE TABLE not read", OPTION_ROWS, "    if (create !== null && OPTIONS_TABLE.test(tableKeyOf(create[1]))) tables.start(tableKeyOf(create[1]));",
+        "the dump's CREATE TABLE not read", OPTION_ROWS, "    if (create !== null && isOptionsTable(create[2])) tables.start(tableKeyOf(create[1], create[2]));\n",
         "", (sample("database_unclaimed_option_in_a_table_of_other_columns"), sample("database_unclaimed_option_columns_from_create_table")),
     ),
     Mutation(
-        "a CREATE TABLE never closed read to the end", OPTION_ROWS, "      if (column === null || (!isQuoted(column[1]) && !isKeyword)) {",
+        "a CREATE TABLE never closed read to the end", OPTION_TABLES, "      if (column === null || (!isQuoted(column[1]) && !isKeyword)) {",
         "      if (false) {", (sample("database_unclaimed_option_after_an_open_create_table"),),
     ),
     Mutation(
-        "a copy of only a dump calls its options unclaimed", DATABASE, "  if (textFiles === 0) return;\n", "",
-        (sample("database_unclaimed_option_in_a_zip_of_only_the_dump"), sample("dump_alone_unclaimed_option")),
+        "a copy without code searched for names", DATABASE, "  if (!holdsCode(container.archive.entries)) {", "  if (false) {",
+        (sample("database_unclaimed_option_in_a_wpvivid_database_part"), sample("database_unclaimed_option_in_a_backwpup_database_part")),
+    ),
+    Mutation(
+        "a copy of one PHP file taken for one without code", UNCLAIMED_OPTIONS, "entry.name.toLowerCase().endsWith('.php'));", "entry.name.toLowerCase().endsWith('.phpx'));",
+        (sample("database_unclaimed_option_beside_one_php_file"),),
+    ),
+    Mutation(
+        "a copy without code says nothing", DATABASE, "    reportOptionsNotCompared(container.reporter, encodedOptions);\n", "",
+        (sample("database_unclaimed_option_in_a_zip_of_only_the_dump"),),
+    ),
+    Mutation(
+        "the options past the limit left out of the count without code", DATABASE,
+        "    const options = candidates.reduce((total, candidate) => total + candidate.rows, beyond);",
+        "    const options = candidates.reduce((total, candidate) => total + candidate.rows, 0);",
+        (DATABASE_TEST + "test_a_copy_without_code_counts_every_option",),
     ),
     Mutation(
         "a name shown one character per byte", DATABASE, "asUtf8(unclaimedHere[0].example)", "unclaimedHere[0].example",

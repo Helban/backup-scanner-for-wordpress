@@ -205,9 +205,9 @@ const dumpAlone = (file) => {
 // A dump dropped on the page by itself gets the database checks, and the file checks have
 // nothing to look at. Whether the plugins it calls active are in the copy cannot be known without
 // the copy, so that finding is left out (every active plugin would be "missing") and the report
-// says so. (Whether a file names an option is not asked either: a copy with no text file gets no
-// such finding, database.js.)
-const NEEDS_THE_COPY = new Set(['db.active_plugin_missing']);
+// says so. Whether a file names an option cannot be asked either; the report's sentence about the
+// dump alone says that too, so the line database.js gives a copy without code is left out here.
+const NEEDS_THE_COPY = new Set(['db.active_plugin_missing', 'db.options_not_compared']);
 const scanDumpAlone = async (source, archive, reporter, { emit, alive }) => {
   const [dump] = archive.entries;
   emit({ type: 'opened', files: 1, folders: 0, declaredBytes: dump.uncompressedSize });

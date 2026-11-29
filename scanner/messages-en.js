@@ -580,6 +580,15 @@ const FINDING_TEXT = new Map([
       ? `Pages in the database load scripts from 1 outside host: ${params.get('example')}. Check that it belongs there.`
       : `Pages in the database load scripts from ${formatCount(params.get('hosts') ?? 0)} outside hosts: ${params.get('example')}. Check that each one belongs there.`
   )],
+  ['db.options_not_compared', (params) => {
+    const options = params.get('options') ?? 0;
+    const example = String(params.get('example') ?? '');
+    const run = `at least ${withNoun(params.get('letters') ?? 0, 'letter', 'letters')} of base64 text`;
+    const held = options === 1
+      ? `An option in the database${example === '' ? '' : `, ${example},`} holds ${run}`
+      : `${formatCount(options)} options in the database hold ${run} each${example === '' ? '' : ` (one of them: ${example})`}`;
+    return `${held}. The copy holds no PHP file, so the scanner could not tell whether any code names ${options === 1 ? 'it' : 'them'}. Scan the backup of the site's files as well.`;
+  }],
   ['db.not_found', () => 'The copy holds no database dump (.sql, .sql.gz or UpdraftPlus\'s -db.gz), so the database was not checked.'],
   ['text.ai_instruction', (params) => (
     `Holds a sentence aimed at an AI assistant reading the copy ("${params.get('what')}"). What a file says about itself proves nothing; somebody expected an AI to read this.`

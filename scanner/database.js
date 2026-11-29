@@ -29,7 +29,7 @@ import { bytesOf, decodeBase64, packedFileIn } from './php-rules.js';
 import { holdsPhpOpenTag } from './signatures.js';
 import { LONGEST_INSTRUCTION, findInstruction } from './text-rules.js';
 import { OPTION_RUN_LETTERS, createOptionRowReader } from './option-rows.js';
-import { CLAIM_FILE_LIMIT_BYTES, CLAIM_SEARCH_TIME_MS, NAME_KEY_LENGTH, findUnclaimedKeys } from './unclaimed-options.js';
+import { CLAIM_FILE_LIMIT_BYTES, CLAIM_SEARCH_TIME_MS, NAME_KEY_LENGTH, findUnclaimedKeys, holdsCode } from './unclaimed-options.js';
 import { asUtf8 } from './excerpt.js';
 
 // Every match is judged with this many characters after it and LOOKBEHIND before it. The tail
@@ -167,10 +167,12 @@ export const checkDatabases = async (container, dumps, presentPlugins) => {
 const reportUnclaimedOptions = async (container, encodedOptions) => {
   const keys = [...new Set(encodedOptions.flatMap((dump) => dump.candidates.map((candidate) => candidate.key)))];
   if (keys.length === 0) return;
-  const { unclaimed, isComplete, textFiles } = await findUnclaimedKeys(container, keys);
-  // A copy of nothing but dumps (WPvivid keeps its database in a zip of its own) has no file that
-  // could name an option, the way a dump dropped by itself has none.
-  if (textFiles === 0) return;
+  // A copy with no code, a backup of the database alone, cannot tell whose an option is.
+  if (!holdsCode(container.archive.entries)) {
+    reportOptionsNotCompared(container.reporter, encodedOptions);
+    return;
+  }
+  const { unclaimed, isComplete } = await findUnclaimedKeys(container, keys);
   const unclaimedKeys = new Set(unclaimed);
   for (const { path, candidates, beyond } of encodedOptions) {
     const unclaimedHere = candidates.filter((candidate) => unclaimedKeys.has(candidate.key));
@@ -185,6 +187,18 @@ const reportUnclaimedOptions = async (container, encodedOptions) => {
       bytes: CLAIM_FILE_LIMIT_BYTES,
       search: isComplete ? 'done' : 'time',
       seconds: CLAIM_SEARCH_TIME_MS / 1000,
+    });
+  }
+};
+
+const reportOptionsNotCompared = (reporter, encodedOptions) => {
+  for (const { path, candidates, beyond } of encodedOptions) {
+    const options = candidates.reduce((total, candidate) => total + candidate.rows, beyond);
+    if (options === 0) continue;
+    reporter.report('db.options_not_compared', path, {
+      options,
+      example: candidates.length > 0 ? asUtf8(candidates[0].example) : '',
+      letters: OPTION_RUN_LETTERS,
     });
   }
 };

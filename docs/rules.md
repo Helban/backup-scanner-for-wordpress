@@ -817,48 +817,61 @@ file whole, and none was left once their first 8 characters were looked for. Any
 contains those 8, so a longer one would claim nothing more.
 
 The rows are read out of the stream on their own, line by line, because the name can lie
-kilobytes before the run and the run can cross pieces. Every dumper escapes a line break inside a
-value, so a real one always ends a row. A line that starts with an `INSERT` or `REPLACE` into an
-options table starts its rows; a line that starts with `(` goes on with the rows of an options
-statement that no `;` ended on the line before (an empty line, or a line holding only a `--`, `#`
-or short `/* */` comment, keeps it open); any other line is passed over, most of them by their
-first characters, before anything is kept. Whatever follows the `;` that ends a statement on its
-line is no row of it. The fields follow the statement's column list, else the columns of the
-table's `CREATE TABLE` earlier in the dump, else WordPress's order; a table whose columns lack
-`option_name` or `option_value` is not read. Strings in single and in double quotes, mysqldump's
-escapes, a doubled quote and brackets inside a field are read, and the run is counted on the value
-as the database stores it, with the escaped line breaks and JSON's `\/` read through as above.
+kilobytes before the run and the run can cross pieces. The dumpers checked below escape a line
+break inside a value, so a real one always ends a row. A line that starts with an `INSERT` or
+`REPLACE` into an options table starts its rows, and its `VALUES` may stand on the next line. A
+line that starts with `(` or `,(` goes on with the rows of an options statement that no `;` ended
+on the line before (an empty line, or a line holding only a `--`, `#` or short `/* */` comment,
+keeps it open). Any other line is passed over, most of them by their first characters, before
+anything is kept. Whatever follows the `;` that ends a statement on its line is no row of it.
+The fields follow the statement's column list, else the columns of the table's `CREATE TABLE`
+earlier in the dump, else WordPress's order; a table whose columns lack `option_name` or
+`option_value` is not read. The first `CREATE TABLE` of a table counts until a `DROP TABLE` of it,
+as on the server, where a second one fails or, with `IF NOT EXISTS`, does nothing. A `CREATE
+TABLE` that names its database counts only for statements that name the same one. Past 4,096
+columns (MySQL's own limit) a `CREATE TABLE` is not kept, and past 1,024 tables a new one has
+WordPress's order. Strings in single and in double quotes, mysqldump's escapes, a doubled quote,
+a value written as a hex literal (`0x...`, how dumpers write a binary column) and brackets inside
+a field are read, and the run is counted on the value as the database stores it, with the
+escaped line breaks and JSON's `\/` read through as above.
 
-That covers what the dumpers write. Checked against what MariaDB 11.8 and MySQL 8 hold after
-loading 35 test rows built to be hard to read (quotes, backslashes, `),(`, a fake `INSERT` inside
-a value, JSON, PEM line breaks, a NUL, a UTF-8 name, an empty one, one of 191 characters): every
-row's name and its side of the 1,024 limit came out the same, read whole and in pieces of 4,093
-and 257 bytes, from mariadb-dump in 22 sets of options (among them `--compatible=ansi`, where the
-table name is in double quotes, `--skip-opt`, `--complete-insert`, a small net buffer, a server in
+The dumpers checked: against what MariaDB 11.8 and MySQL 8 hold after loading 35 test rows built
+to be hard to read (quotes, backslashes, `),(`, a fake `INSERT` inside a value, JSON, PEM line
+breaks, a NUL, a UTF-8 name, an empty one, one of 191 characters), every row's name and its side
+of the 1,024 limit came out the same, read whole and in pieces of 4,093 and 257 bytes, from
+mariadb-dump in 22 sets of options (among them `--compatible=ansi`, where the table name is in
+double quotes, `--skip-opt`, `--complete-insert`, a small net buffer, a server in
 `NO_BACKSLASH_ESCAPES`), mysqldump 8 in 12, phpMyAdmin 5.2.3 in 5 export syntaxes, and the dump
 writers of Duplicator (every value in double quotes), UpdraftPlus (a space before each row after
 the first), BackWPup, WPvivid and All-in-One WP Migration, rebuilt from their PHP source, each also
-with Windows line ends (2026-11-29; a truth with one row changed came out different).
+with Windows line ends. The 1,168 options of a site with 54 plugins, dumped by mariadb-dump 11.4 in
+11 sets of options (`--hex-blob` and data only among them), came out the same as well (2026-11-29;
+a truth with one row changed came out different). The shape Sequel Ace writes (`VALUES` on a line
+of its own, rows indented with a tab) is read in a test built from its source.
 
-SQL written by hand can be written in shapes no dumper writes, and those are not read. Among them:
-a value computed in the statement (a hex literal, `@variable`, `CONCAT()` of strings is read, but
-`REPLACE()`, `REPEAT()`, `SUBSTR()` and the like are not, and `SUBSTR()` can make the name read
-differ from the one stored), `INSERT ... SET`, `INSERT ... SELECT`, `ON DUPLICATE KEY UPDATE`,
-`UPDATE`, `PREPARE` and `EXECUTE`, a row copied in through another table, a statement whose
-`VALUES` stands on a later line or is followed on its line by a comment, anything before the `INSERT`
-on its line (another statement, a `/* */` comment), a comment inside a row or in front of it, a
-table name that stands more than 256 characters into its line, a line break inside a value that
-the dump does not escape, a dump that switches the session to `NO_BACKSLASH_ESCAPES` itself, and
-lines that end in a lone carriage return.
+SQL can be written in shapes these dumpers do not write, and some tools do write them; those are
+not read. Among them: a value computed in the statement (`X'...'`, `@variable`, `REPLACE()`,
+`REPEAT()`, `SUBSTR()` and the like; `CONCAT()` of strings is read, and `SUBSTR()` can make the
+name read differ from the one stored), `INSERT ... SET`, `INSERT ... SELECT`, `ON DUPLICATE KEY
+UPDATE`, `UPDATE` (phpMyAdmin can export a table as `UPDATE` statements), `PREPARE` and `EXECUTE`,
+a row copied in through another table, a `VALUES` further away than the next line, anything
+before the `INSERT` on its line (another statement, a `/* */` comment), a comment in front of a
+row or inside it that holds a `;`, `(`, comma or quote (other comments there are read), a table
+name that stands more than 256 characters into its line, `USE` of another database before the
+rows (the database counts only when a statement names it), a line break inside a value that the
+dump does not escape, a dump that switches the session to `NO_BACKSLASH_ESCAPES` itself, and lines
+that end in a lone carriage return.
 
 The copy's files are read only when a dump has such an option, once for all dumps. Up to 1,024
 different starts of names in each dump are looked for in one pass; rows whose start comes after
 those are counted without a search, so a long list of claimed decoys does not hide the row after
 them, and rows that share a start take one place. The search stops after 60 s, as the other long
 reads of a scan do: a copy can be built so that its text starts a name at every character. The
-names not found by then are named in the finding as not looked for to the end. A copy with no text
-file to look in, a dump dropped on the page by itself or a zip of nothing but a dump (WPvivid keeps
-its database in one), gets no such finding: no name can be claimed there.
+names not found by then are named in the finding as not looked for to the end. A copy that holds
+no PHP file, which is what a backup of the database alone is (WPvivid puts a JSON file beside the
+dump, BackWPup a manifest and a readme, and those name no option), gets a "Not checked" line
+instead, with how many such options its dump holds: nothing there can tell whose they are. A dump
+dropped on the page by itself says so in its own sentence.
 
 Measured with the scanner's own engine (offline, 2026-11-29) on seven honest copies: the five fresh
 sites of the test copies, and one site of 54 plugins, its admin pages opened and every scheduled
@@ -867,16 +880,23 @@ uninstalled plugins left behind are there (46 of 916 option names had no file le
 them), but their longest base64 run is 128 letters. Each copy with three rows planted in its dump
 gave the finding once, for the row under a random name, and not for the rows named
 `_transient_feed_…` and `widget_text_…`, whose starts stand in WordPress's own files. A dump of
-plain rows reads 1.1 times as long as without this check, in Node. Rows of an options table read
-0.9 to 2.8 times as long as plain rows, and 8 MB built against the reader, every line of it two
-characters inside an open statement, 3.7 times. The pass over the files took 2.8 to 4.4 s on the
-copy of 54 plugins (1.2 GB of files), and 7.5 s in a review's run on a synthetic copy of 41,708
-files (2 GB). In a browser several times slower than Node, a larger copy can reach the 60 s, and
-the finding then says so. What
-sites with years of licence keys, connected accounts and pasted images keep in their options is
-still not measured: an honest option of that kind left by a removed plugin is what this finding
-would be wrong about. So is a copy that holds the dump but not all the code that names its options
-(wp-content without the core, a host's mu-plugins left out of the backup).
+plain rows reads 1.1 times as long as in version 1.3.2, in Node. Rows of an options table read 2.5
+to 3.2 times as long as plain rows, and 32 MB built against the reader, every line of it two
+characters inside an open statement, up to 4.9 times (1.1 s). A `CREATE TABLE` that never ends
+keeps no more than 4,096 names in memory. The pass over the files took 2.8 to 4.4 s on the copy of
+54 plugins (1.2 GB of files), and 7.5 s in a review's run on a synthetic copy of 41,708 files
+(2 GB). In a browser several times slower than Node, a larger copy can reach the 60 s, and the
+finding then says so.
+
+Some honest options would get this finding, and not every kind is measured. Sites with years of
+licence keys, connected accounts and pasted images keep such options, and one left behind by a
+removed plugin would be named. A plugin can also join a name at run time from a prefix shorter than
+8 characters: on the site of 54 plugins, 3 of its 1,168 option names are joined so (WP 2FA's
+`wp_2fa_` and `_install_date`, All-In-One Security's `aios` and `_start_onboarding`), none of them
+holding base64. A copy that holds the dump but not all the code that names its options (wp-content
+without the core, a host's mu-plugins left out of the backup) misleads the finding the same way. A
+plugin's options table of other columns, in a dump written without its `CREATE TABLE` (data only),
+is read in WordPress's order.
 
 It is easy to go around. A name that starts like one WordPress or a plugin of the copy uses
 (`_transient_`, `widget_`, a plugin's prefix), a name of a few common letters, any file of the

@@ -88,7 +88,8 @@ and fails if the marker shows up in any request
   UpdraftPlus's `-db.gz` are unpacked on the way, every gzip member of the latter and not only
   the first. A dump dropped on the page by itself gets the same checks, except whether its active
   plugins are in the copy and whether a file names its options, which need the copy; the report
-  says so. A zip that holds nothing but a dump gets no option finding either.
+  says so. A copy that holds no PHP file, a backup of the database alone, gets a "Not checked"
+  line about such options instead.
   ([details](docs/rules.md#the-database))
 - Files from attacks described in public, matched by SHA-256 (`scanner/indicators.js`). The
   zip the original attack was sent in is on the list too, found in the copy or as the file you
@@ -145,8 +146,8 @@ ones.
 - Encrypted or unknown base64 kept in an option, when a file of the copy names the start of the
   option's name. That includes the loader that reads it (the loader is then judged as code), a
   name that starts like one WordPress or a plugin of the copy uses (`_transient_`, `widget_`), a
-  value under 1,024 letters, and a row written by hand in a shape no dumper writes (`INSERT ...
-  SET`, a hex literal, an `UPDATE`). Measured on seven honest copies, five fresh ones and one site of 54
+  value under 1,024 letters, and a row in a shape the reader does not read (`INSERT ... SET`, an
+  `UPDATE`, a value computed in the statement). Measured on seven honest copies, five fresh ones and one site of 54
   plugins before and after 32 of them were uninstalled: the finding never fired; sites with years
   of licence keys and connected accounts were not measured.
   ([details](docs/rules.md#an-option-nobody-names))
@@ -249,8 +250,8 @@ every one of those tests on the untouched scanner and stops if any fails there: 
 fails anyway would make every mutation it guards look caught.
 
 `SCANNER_BROWSER=firefox` or `webkit` runs the same suite there. Measured on 2026-11-29 with
-Chromium 151, Firefox 153 and WebKit 26.5: 775 tests pass in all three (the one live test is
-off by default), and 901 of 901 mutations are caught. The same suite can be pointed at a site
+Chromium 151, Firefox 153 and WebKit 26.5: 799 tests pass in all three (the one live test is
+off by default), and 929 of 929 mutations are caught. The same suite can be pointed at a site
 that carries the scanner, with that site's own header rules (`SCANNER_SITE_ROOT`,
 `SCANNER_PAGE_PATH` and `SCANNER_SERVED`, described in `tests/serve.py`); the pages at
 helban.dev are tested that way before a release. The tests never reach wordpress.org or

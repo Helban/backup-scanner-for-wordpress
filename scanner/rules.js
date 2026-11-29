@@ -121,6 +121,9 @@ export const RULES = new Map([
   ['db.snippet_rows', 'amber'],
   ['db.snippet_plugin_active', 'amber'],
   ['db.active_plugin_missing', 'amber'],
+  // An options row with a long base64 value whose name no file of the copy mentions
+  // (unclaimed-options.js).
+  ['db.unclaimed_encoded_option', 'amber'],
   ['db.external_script_host', 'amber'],
   ['db.not_found', 'not_checked'],
   ['text.ai_instruction', 'amber'],

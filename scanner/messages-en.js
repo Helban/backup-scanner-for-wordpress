@@ -541,6 +541,18 @@ const FINDING_TEXT = new Map([
   ['db.active_plugin_missing', (params) => (
     `The database lists ${withNoun(params.get('missing') ?? 0, 'active plugin whose folder', 'active plugins whose folders')} the copy lacks (${params.get('example')}). The copy is not the whole site.`
   )],
+  ['db.unclaimed_encoded_option', (params) => {
+    const options = params.get('options') ?? 0;
+    const example = String(params.get('example') ?? '');
+    const run = `at least ${withNoun(params.get('letters') ?? 0, 'letter', 'letters')} of base64 text`;
+    const key = withNoun(params.get('key') ?? 0, 'character', 'characters');
+    if (options === 1) {
+      return `An option in the database${example === '' ? '' : `, ${example},`} holds ${run}, and no file of the copy holds the first ${key} of its name. `
+        + 'Plugins name their options in their code, so look for what reads this one: it is not in the copy\'s files.';
+    }
+    return `${formatCount(options)} options in the database hold ${run} each, and no file of the copy holds the first ${key} of their names${example === '' ? '' : ` (one of them: ${example})`}. `
+      + 'Plugins name their options in their code, so look for what reads these: it is not in the copy\'s files.';
+  }],
   ['db.external_script_host', (params) => (
     params.get('hosts') === 1
       ? `Pages in the database load scripts from 1 outside host: ${params.get('example')}. Check that it belongs there.`
@@ -656,7 +668,7 @@ const FINDING_TEXT = new Map([
     'What this archive holds looks like the inside of wp-content, with no wp-content folder above it. UpdraftPlus saves a backup as several zips like this: the plugins, the themes, the uploads and the rest, each on its own. The scanner checked this archive as the inside of wp-content and did not see the other parts of the backup, so scan them too.'
   )],
   ['scan.dump_only', () => (
-    'This file holds no archive, so it was read as a database dump on its own: the database checks ran, the checks of a site\'s files had nothing to look at. Whether the plugins the dump calls active are in the site cannot be told without the site\'s files, so scan the backup of the files too.'
+    'This file holds no archive, so it was read as a database dump on its own: the database checks ran, the checks of a site\'s files had nothing to look at. Whether the plugins the dump calls active are in the site, and whether some file reads the options that hold long base64 text, cannot be told without the site\'s files, so scan the backup of the files too.'
   )],
   ['scan.other_wordpress', () => (
     'Another WordPress lies in this folder. One site per scan is compared with wordpress.org, the one nearest the top of the archive; this one was not, and neither were its plugins. Its files are judged as unknown code.'

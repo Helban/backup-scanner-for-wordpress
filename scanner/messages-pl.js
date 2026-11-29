@@ -536,6 +536,20 @@ const FINDING_TEXT = new Map([
   ['db.active_plugin_missing', (params) => (
     `Aktywne wtyczki z bazy, których folderu nie ma w kopii: ${formatCount(params.get('missing') ?? 0)} (${params.get('example')}). Kopia nie jest całą stroną.`
   )],
+  ['db.unclaimed_encoded_option', (params) => {
+    const options = params.get('options') ?? 0;
+    const example = String(params.get('example') ?? '');
+    const letters = params.get('letters') ?? 0;
+    const key = params.get('key') ?? 0;
+    const run = `co najmniej ${formatCount(letters)} ${plural(letters, { one: 'znak', few: 'znaki', many: 'znaków' })} tekstu base64`;
+    const start = `pierwszych ${formatCount(key)} ${plural(key, { one: 'znaku', few: 'znaków', many: 'znaków' })}`;
+    if (options === 1) {
+      return `Opcja w bazie${example === '' ? '' : ` ${example}`} trzyma ${run}, a żaden plik kopii nie zawiera ${start} jej nazwy. `
+        + 'Wtyczki nazywają swoje opcje w kodzie, więc poszukaj tego, co ją odczytuje: nie ma tego w plikach kopii.';
+    }
+    return `Opcje w bazie, które trzymają ${run} i których ${start} nazwy nie zawiera żaden plik kopii: ${formatCount(options)}${example === '' ? '' : ` (jedna z nich: ${example})`}. `
+      + 'Wtyczki nazywają swoje opcje w kodzie, więc poszukaj tego, co je odczytuje: nie ma tego w plikach kopii.';
+  }],
   ['db.external_script_host', (params) => (
     params.get('hosts') === 1
       ? `Strony zapisane w bazie ładują skrypty z obcego hosta: ${params.get('example')}. Sprawdź, czy powinien tam być.`
@@ -649,7 +663,7 @@ const FINDING_TEXT = new Map([
     'Zawartość tego archiwum wygląda jak wnętrze folderu wp-content, ale samego folderu wp-content w nim nie ma. UpdraftPlus zapisuje kopię w kilku takich zipach: osobno wtyczki, motywy, uploads i resztę. Skaner sprawdził to archiwum jako wnętrze wp-content i nie widział pozostałych części tej kopii, więc zeskanuj je osobno.'
   )],
   ['scan.dump_only', () => (
-    'W tym pliku nie ma archiwum, więc skaner przeczytał go jako samą kopię bazy danych: sprawdzenia bazy przeszły, a sprawdzenia plików strony nie miały czego oglądać. Bez plików strony nie da się ustalić, czy wtyczki, które baza nazywa aktywnymi, na niej są, więc zeskanuj też kopię plików.'
+    'W tym pliku nie ma archiwum, więc skaner przeczytał go jako samą kopię bazy danych: sprawdzenia bazy przeszły, a sprawdzenia plików strony nie miały czego oglądać. Bez plików strony nie da się ustalić, czy wtyczki, które baza nazywa aktywnymi, na niej są, ani czy jakiś plik odczytuje opcje trzymające długi tekst base64, więc zeskanuj też kopię plików.'
   )],
   ['scan.other_wordpress', () => (
     'W tym folderze leży drugi WordPress. Jeden skan porównuje z wordpress.org jedną stronę, tę najbliżej początku archiwum. Ta nie została porównana, jej wtyczki też nie. Jej pliki są oceniane jak nieznany kod.'

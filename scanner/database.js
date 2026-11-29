@@ -9,6 +9,8 @@
 //   PHP kept by snippet plugins (WPCode rows, a Code Snippets table), which a clean file tree
 //     says nothing about;
 //   plugins the dump calls active whose folder the copy lacks (a partial export);
+//   options holding a long base64 value whose name no file of the copy mentions
+//     (unclaimed-options.js);
 //   <script src> pointing at outside hosts;
 //   sentences written for an AI assistant reading the copy.
 // It also reads the site's own address (siteurl, home), which the settings check needs to tell the
@@ -26,6 +28,7 @@ import { createGunzip, unpacksAsZlib } from './gunzip.js';
 import { bytesOf, decodeBase64, packedFileIn } from './php-rules.js';
 import { holdsPhpOpenTag } from './signatures.js';
 import { LONGEST_INSTRUCTION, findInstruction } from './text-rules.js';
+import { NAME_KEY_LENGTH, OPTION_RUN_LETTERS, createOptionRowReader, findUnclaimedNames } from './unclaimed-options.js';
 
 // Every match is judged with this many characters after it and LOOKBEHIND before it. The tail
 // of one piece is carried into the next, so a match cut in two by the stream is still seen,
@@ -126,10 +129,13 @@ export const isDatabaseDump = (name) => DUMP_NAME.test(name);
 const UNPACKED_LIMIT_BYTES = 4 * 1024 ** 3;
 const GZIP_START = [0x1f, 0x8b];
 
-// Reads every dump in `dumps` and reports what it finds. Returns the site's host names.
+// Reads every dump in `dumps` and reports what it finds. Returns the site's host names. The
+// options whose names the copy's files are searched for are reported once every dump is read, so
+// the copy's files are read at most once, and not at all when no dump has such an option.
 export const checkDatabases = async (container, dumps, presentPlugins) => {
   const siteHosts = new Set();
   const zlibTrials = createTrialBudget();
+  const encodedOptions = [];
   for (const entry of dumps) {
     const reading = createDumpReader(zlibTrials);
     const input = createDumpInput(reading, container.alive);
@@ -148,8 +154,23 @@ export const checkDatabases = async (container, dumps, presentPlugins) => {
     if (unpacking === 'too_large') container.reporter.report('db.unpacked_too_large', entry.name, { bytes: UNPACKED_LIMIT_BYTES });
     reportDump(container.reporter, { path: entry.name, found: reading.found }, presentPlugins);
     for (const host of reading.found.siteHosts) siteHosts.add(host);
+    encodedOptions.push({ path: entry.name, ...reading.found.encodedOptions });
   }
+  await reportUnclaimedOptions(container, encodedOptions);
   return siteHosts;
+};
+
+const reportUnclaimedOptions = async (container, encodedOptions) => {
+  const names = [...new Set(encodedOptions.flatMap((dump) => dump.names))];
+  if (names.length === 0 && encodedOptions.every((dump) => dump.beyond === 0)) return;
+  const unclaimed = new Set(await findUnclaimedNames(container, names));
+  for (const { path, names: dumpNames, beyond } of encodedOptions) {
+    const found = dumpNames.filter((name) => unclaimed.has(name));
+    if (found.length + beyond === 0) continue;
+    container.reporter.report('db.unclaimed_encoded_option', path, {
+      options: found.length + beyond, example: found[0] ?? '', letters: OPTION_RUN_LETTERS, key: NAME_KEY_LENGTH,
+    });
+  }
 };
 
 // The first two bytes decide whether the dump is unpacked, not its name, which can be wrong
@@ -235,7 +256,12 @@ export const createDumpReader = (zlibTrials = createTrialBudget()) => {
     scriptHosts: new Set(),
     siteHosts: new Set(),
     instruction: null,
+    // Options rows whose value holds a long base64 run, set by finish(): their names (up to
+    // unclaimed-options.js CANDIDATES_LIMIT) and how many more there were.
+    encodedOptions: { names: [], beyond: 0 },
   };
+  // Takes every character once, before it is joined to the carried tail.
+  const optionRows = createOptionRowReader();
   let carry = '';
   // How many characters at the start of `carry` were judged already (they are only there to
   // be looked back at).
@@ -274,10 +300,16 @@ export const createDumpReader = (zlibTrials = createTrialBudget()) => {
   return {
     found,
     feed(piece) {
-      searchPiece(carry + decoder.decode(piece, { stream: true }));
+      const text = decoder.decode(piece, { stream: true });
+      optionRows.feed(text);
+      searchPiece(carry + text);
     },
     finish() {
-      searchLast(carry + decoder.decode());
+      const text = decoder.decode();
+      optionRows.feed(text);
+      optionRows.finish();
+      found.encodedOptions = { names: optionRows.candidates(), beyond: optionRows.beyond };
+      searchLast(carry + text);
     },
   };
 };

@@ -1548,7 +1548,9 @@ TAR_MUTATIONS: list[Mutation] = [
         ") return dumpAlone(file);", (sample("plain_text_alone"),),
     ),
     Mutation(
-        "missing plugins said for a dump alone", ENGINE, "if (rule !== 'db.active_plugin_missing') reporter.report(", "if (true) reporter.report(",
+        "missing plugins said for a dump alone", ENGINE,
+        "const NEEDS_THE_COPY = new Set(['db.active_plugin_missing', 'db.unclaimed_encoded_option']);",
+        "const NEEDS_THE_COPY = new Set(['db.unclaimed_encoded_option']);",
         (sample("dump_alone_plain"),),
     ),
     Mutation("dump alone not said", ENGINE, "  reporter.report('scan.dump_only', '', {});\n", "", (sample("dump_alone_packed"),)),
@@ -1604,8 +1606,76 @@ TAR_MUTATIONS: list[Mutation] = [
     ),
 ]
 
+UNCLAIMED_OPTIONS = "scanner/unclaimed-options.js"
+DATABASE_TEST = "test_database.py::"
+# An options row holding a long base64 run whose name no file of the copy mentions.
+UNCLAIMED_OPTION_MUTATIONS: list[Mutation] = [
+    Mutation(
+        "unclaimed options never reported", DATABASE,
+        "  if (names.length === 0 && encodedOptions.every((dump) => dump.beyond === 0)) return;", "  return;",
+        (sample("database_unclaimed_option"),),
+    ),
+    Mutation(
+        "every long option taken as unclaimed", UNCLAIMED_OPTIONS, "  return names.filter((name) => !search.found(keys.get(name)));",
+        "  return names;", (sample("database_claimed_option"), sample("database_unclaimed_option_in_two_dumps")),
+    ),
+    Mutation(
+        "the whole name looked for", UNCLAIMED_OPTIONS, "const keyOf = (name) => name.slice(0, NAME_KEY_LENGTH);",
+        "const keyOf = (name) => name;", (sample("database_claimed_option"),),
+    ),
+    Mutation(
+        "a run of exactly the limit passed over", UNCLAIMED_OPTIONS, "value.longest() >= OPTION_RUN_LETTERS", "value.longest() > OPTION_RUN_LETTERS",
+        (sample("database_unclaimed_option_at_the_limit"),),
+    ),
+    Mutation(
+        "a run one short of the limit taken", UNCLAIMED_OPTIONS, "export const OPTION_RUN_LETTERS = 1024;", "export const OPTION_RUN_LETTERS = 1023;",
+        (sample("database_unclaimed_option_one_letter_short"),),
+    ),
+    Mutation(
+        "line breaks end a run", UNCLAIMED_OPTIONS, "      if (character === '\\n' || character === '\\r') return;\n", "",
+        (sample("database_unclaimed_option_broken_into_lines"),),
+    ),
+    Mutation(
+        "JSON's escaped slash ends a run", UNCLAIMED_OPTIONS, "        if (character !== '/') current = 0;", "        current = 0;",
+        (sample("database_unclaimed_option_broken_into_lines"),),
+    ),
+    Mutation(
+        "a doubled quote ends the value", UNCLAIMED_OPTIONS, "          if (character === '\\'') {\n            take('\\'');\n            continue;\n          }\n", "",
+        (sample("database_unclaimed_option_doubled_quote_in_value"),),
+    ),
+    Mutation(
+        "the column list ignored", UNCLAIMED_OPTIONS, "      const columns = columnsOf(insert[2]);", "      const columns = DEFAULT_COLUMNS;",
+        (sample("database_unclaimed_option_columns"),),
+    ),
+    Mutation(
+        "rows on the lines after VALUES not read", UNCLAIMED_OPTIONS, "    if (statement.isOpen && ROW_START.test(head)) {", "    if (false) {",
+        (sample("database_unclaimed_option_row_per_line"),),
+    ),
+    Mutation(
+        "rows of any table read", UNCLAIMED_OPTIONS, "const OPTIONS_TABLE = /options$/i;", "const OPTIONS_TABLE = /./;",
+        (sample("database_unclaimed_option_elsewhere"),),
+    ),
+    Mutation(
+        "a statement found anywhere in a line", UNCLAIMED_OPTIONS, "const INSERT_HEAD = /^[ \\t]*(?:insert", "const INSERT_HEAD = /(?:insert",
+        (sample("database_unclaimed_option_in_a_comment"),),
+    ),
+    Mutation(
+        "options past the candidate limit dropped", UNCLAIMED_OPTIONS, "    else beyond += 1;\n", "",
+        (DATABASE_TEST + "test_options_past_the_candidate_limit_count_as_unclaimed",),
+    ),
+    Mutation(
+        "the carried tail read twice by the option rows", DATABASE, "      optionRows.feed(text);\n      searchPiece(carry + text);",
+        "      optionRows.feed(carry + text);\n      searchPiece(carry + text);", (CUT_TEST,),
+    ),
+    Mutation(
+        "a dump alone calls its options unclaimed", ENGINE, "const NEEDS_THE_COPY = new Set(['db.active_plugin_missing', 'db.unclaimed_encoded_option']);",
+        "const NEEDS_THE_COPY = new Set(['db.active_plugin_missing']);", (sample("dump_alone_unclaimed_option"),),
+    ),
+]
+
 MUTATIONS: list[Mutation] = [
     *CODE_MUTATIONS,
+    *UNCLAIMED_OPTION_MUTATIONS,
     *TAR_MUTATIONS,
     *STEP_3_MUTATIONS,
     *(

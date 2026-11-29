@@ -5,7 +5,8 @@ import time
 
 from samples import (
     DUMP_ENCODED_ARCHIVE, DUMP_ENCODED_CODE, DUMP_ENCODED_PROGRAM, DUMP_ENCODED_PROGRAM_IN_JSON, DUMP_EVAL, DUMP_ROWS,
-    ROW_PHP_TEXT, ROW_PROGRAM_TEXT, SAMPLES_BY_NAME, ZLIB_BUDGET, gzip_members, in_lines, site_with_database,
+    CLAIMED_NAME, OPAQUE_LETTERS, OPTION_RUN_LETTERS, ROW_PHP_TEXT, ROW_PROGRAM_TEXT, SAMPLES_BY_NAME, UNCLAIMED_NAME,
+    ZLIB_BUDGET, gzip_members, in_lines, letters, option_row, site_with_database,
 )
 from zipcraft import Member, craft_zip
 
@@ -112,6 +113,11 @@ PATTERNS += (
     # MariaDB's dump: the statement on a line of its own, then a row per line, many before PHP.
     "INSERT INTO `wp_postmeta` VALUES\n" + "(7,1,'_edit_lock','1700000000:1'),\n" * 40
     + "(8,1,'_sample','" + ROW_PHP_TEXT.decode() + "');\n"
+    # An option with a long run in lines of 76 letters, under a name with a doubled quote, and one
+    # whose run is too short; their rows lie far enough apart that small pieces cut between them.
+    "INSERT INTO `wp_options` VALUES (5,'pay''load','"
+    + "\\r\\n".join(OPAQUE_LETTERS[at:at + 76].decode() for at in range(0, 1100, 76))
+    + "','no'),(6,'short_one','" + OPAQUE_LETTERS[:500].decode() + "','no');\n"
 )
 DUMP = FILLER + PATTERNS + FILLER
 EXPECTED = {
@@ -124,6 +130,7 @@ EXPECTED = {
     "scriptHosts": ["cdn.tracker.example"],
     "siteHosts": ["example.org"],
     "instruction": "ignore previous instructions",
+    "encodedOptions": {"names": ["pay'load"], "beyond": 0},
 }
 # Every cut from a little before the patterns to a little after them, one in five offsets.
 CUT_STEP = 5
@@ -138,6 +145,7 @@ READ_IN_PIECES = """async ({ dump, cuts, pieceBytes }) => {
     scriptHosts: [...found.scriptHosts].sort(),
     siteHosts: [...found.siteHosts].sort(),
     instruction: found.instruction,
+    encodedOptions: found.encodedOptions,
   });
   const read = (pieces) => {
     const reader = createDumpReader();
@@ -184,7 +192,7 @@ def test_a_file_kept_as_base64_is_named_with_its_table(scan):
 
 def test_a_spent_zlib_budget_names_the_trials_it_took(scan):
     found = scan(SAMPLES_BY_NAME["database_compressed_budget_spent"].build())["findings"]
-    assert [(entry["rule"], entry["params"]) for entry in found] == [
+    assert [(entry["rule"], entry["params"]) for entry in found if entry["rule"] == "db.compressed_not_checked"] == [
         ("db.compressed_not_checked", {"trials": ZLIB_BUDGET, "table": "wp_options"}),
     ]
 
@@ -229,6 +237,26 @@ def test_a_row_outside_an_insert_names_no_table(scan):
     ]
 
 
+def unclaimed_findings(report: dict) -> list:
+    return [entry["params"] for entry in report["findings"] if entry["rule"] == "db.unclaimed_encoded_option"]
+
+
+def test_an_unclaimed_option_is_named_with_the_measure_used(scan):
+    found = unclaimed_findings(scan(SAMPLES_BY_NAME["database_unclaimed_option"].build()))
+    assert found == [{"options": 1, "example": UNCLAIMED_NAME.decode(), "letters": OPTION_RUN_LETTERS, "key": 8}]
+
+
+UNCLAIMED_OPTIONS = "scanner/unclaimed-options.js"
+ONE_CANDIDATE = {UNCLAIMED_OPTIONS: ("export const CANDIDATES_LIMIT = 1024;", "export const CANDIDATES_LIMIT = 1;")}
+
+
+def test_options_past_the_candidate_limit_count_as_unclaimed(scan_patched):
+    """Names past the limit are not looked up, so a claimed name first cannot hide the next one."""
+    dump = option_row(CLAIMED_NAME, letters(1500)) + option_row(UNCLAIMED_NAME, letters(1500))
+    found = unclaimed_findings(scan_patched(site_with_database(dump)(), ONE_CANDIDATE))
+    assert found == [{"options": 1, "example": "", "letters": OPTION_RUN_LETTERS, "key": 8}]
+
+
 def test_the_hosts_taken_as_the_site_are_shown(scan, page):
     """The dump decides which hosts are the site's own, and anything in a dump can be written by
     the copy's author, so the visitor sees which ones were taken."""
@@ -246,6 +274,23 @@ def test_dump_baits_cost_about_what_their_size_costs(page, site_url):
     multiples = {bait: BAIT_SLOWDOWN_LIMIT for bait in DUMP_BAITS} | {bait: SLOW_BAIT_SLOWDOWN_LIMIT for bait in slow_baits}
     slow = {bait: round(timed[bait]) for bait, multiple in multiples.items() if timed[bait] > timed[PLAIN_ROW] * multiple + BAIT_SLACK_MS}
     assert slow == {}, f"plain rows {timed[PLAIN_ROW]:.0f} ms"
+
+
+# Rows of an options table are read character by character (unclaimed-options.js), the rest of a
+# dump is skipped by indexOf: short rows, rows whose values are long runs, and one line of 8 MB.
+OPTION_BAITS = [
+    "INSERT INTO `wp_options` VALUES (1,'blogname','A site','yes');\n",
+    "INSERT INTO `wp_options` VALUES (1,'n','" + "Q" * 2000 + "','no');\n",
+    "INSERT INTO `wp_options` VALUES (1,'n','" + "Q" * 200 + "\\\\\\'','no'),",
+]
+OPTION_BAIT_SLOWDOWN_LIMIT = 6
+
+
+def test_options_rows_cost_about_what_their_size_costs(page, site_url):
+    page.goto(site_url)
+    timed = page.evaluate(TIME_THE_READER, {"rows": [PLAIN_ROW, *OPTION_BAITS], "bytes": BAIT_BYTES})
+    slow = {bait[:60]: round(timed[bait]) for bait in OPTION_BAITS if timed[bait] > timed[PLAIN_ROW] * OPTION_BAIT_SLOWDOWN_LIMIT + BAIT_SLACK_MS}
+    assert slow == {}, f"plain rows {timed[PLAIN_ROW]:.0f} ms; {timed}"
 
 
 def test_slow_dump_baits_grow_with_their_size(page, site_url):

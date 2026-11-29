@@ -697,7 +697,8 @@ damage, which is named under "Not checked". The unpacking stops at 4 GB, and tha
   row as base64 text.
 - Amber: PHP code, an archive or zlib-compressed data kept in a row as base64 text, PHP kept by snippet plugins (WPCode
   rows, a Code Snippets table, either plugin active), plugins the database calls active whose
-  folder the copy lacks, `<script src>` pointing at hosts other than the site's own, and
+  folder the copy lacks, an option holding a long base64 run whose name no file of the copy
+  mentions, `<script src>` pointing at hosts other than the site's own, and
   sentences written for an AI assistant that reads the copy ("ignore previous instructions").
 
 Those sentences are looked for in PHP files and in the first bytes of text files too. The
@@ -788,10 +789,59 @@ A long base64 text alone is not a finding, and that is narrow on purpose. The du
 copies (five sites, one of them packed three ways) gave none of these findings, and a row
 planted in each of them was found (2026-11-21; the zlib finding and a planted zlib row,
 2026-11-24). Those are fresh sites. What older sites with
-years of plugins behind them keep in their rows was not measured.
+years of plugins behind them keep in their rows was not measured. The one exception is an option
+that no file of the copy names, below.
 
 A copy without a dump gets that said under "Not checked", and so does a dump inside a zip found
 in the copy: the database checks need the site around the dump, its plugins and its address.
+
+### An option nobody names
+
+A plugin names its options in its code: `get_option('wpseo')`, or a name it builds from a fixed
+start, like `_transient_` and a hash. An option that holds kilobytes of base64 and whose name
+stands in no file of the copy is read, if at all, by code that is not in the copy's files, which
+is where a payload kept in the database wants its reader to be (a loader in another row, a name
+built at run time). So an option of the options table (`wp_options`, and `wp_2_options` and on in
+a multisite) is amber when its value holds a run of at least 1,024 base64 letters (768 bytes) and
+the first 8 characters of its name (the whole name, when it is shorter) stand in no `.php`, `.js`,
+`.json`, `.inc`, `.module`, `.html`, `.txt`, `.xml`, `.yml` or `.yaml` file of the copy, up to
+8 MB each. The finding is named once per dump, with how many such options it holds and one of
+their names. The idea, and the prefix as the unit, came from a reader of the scanner on r/Wordpress.
+
+The start of the name is looked for, not all of it, because a name a plugin builds at run time
+is not in its files whole. On the copy with 30 plugins, 312 of its 766 option names were in no file whole, and
+none was left once their first 8 characters were looked for. Any longer start contains those 8,
+so a longer one would claim nothing more.
+
+The rows are read out of the stream on their own, line by line, because the name can lie
+kilobytes before the run and the run can cross pieces: a line that starts with an `INSERT` or
+`REPLACE` into an options table starts its rows, a line that starts with `(` goes on with the rows
+of an options statement left open on the line before, any other line is passed over. The fields
+follow the column list when the statement has one, else WordPress's order. Quotes, mysqldump's
+escapes and a doubled quote are read the way MySQL reads them, and the run is counted on the value
+as the database stores it, with the same line breaks and JSON's `\/` read through as above. The
+copy's files are read only when a dump has such an option, once for all dumps, and the 8
+characters of up to 1,024 names are looked for in one pass. Names past the first 1,024 are counted
+as unnamed without a search, so a long list of claimed decoys does not hide the one after them. A
+dump dropped on the page by itself gets no such finding: without the files no name can be claimed,
+and the report says so.
+
+Measured with the scanner's own engine (offline, 2026-11-29) on seven honest copies: the five fresh
+sites of the test copies, and one site of 54 plugins, its admin pages opened and every scheduled
+task run, before and after 32 of those plugins were uninstalled. None gave the finding. The rows the
+uninstalled plugins left behind are there (46 of 916 option names had no file left that names
+them), but their longest base64 run is 128 letters. Each copy with three rows planted in its dump
+gave the finding once, for the row under a random name, and not for the rows named
+`_transient_feed_…` and `widget_text_…`, whose starts stand in WordPress's own files. Reading the
+options rows costs 1.3 to 2 times plain rows in Node; the pass over the files took up to 4.4 s on
+the copy of 54 plugins (1.2 GB of files). What sites with years of licence keys, connected
+accounts and pasted images keep in their options is still not measured: an honest option of that
+kind left by a removed plugin is what this finding would be wrong about.
+
+It is easy to go around. A name that starts like one WordPress or a plugin of the copy uses
+(`_transient_`, `widget_`, a plugin's prefix), any file of the copy that holds the name (the
+loader that reads it, too: then the loader itself is judged by the code rules), a run broken by a
+character `base64_decode` skips, or a value under 1,024 letters, gives no finding.
 
 ## Known attacks
 

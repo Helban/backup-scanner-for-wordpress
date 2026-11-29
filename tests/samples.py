@@ -849,6 +849,34 @@ def dump_kept_as_base64(stream: bytes) -> bytes:
     return b"INSERT INTO `wp_options` VALUES (56,'sample_compressed','" + base64.b64encode(stream) + b"','no');\n"
 
 
+# An options row of OPTION_RUN_LETTERS base64 letters or more under a name the copy's files lack
+# (unclaimed-options.js), as dump_kept_as_base64 writes one.
+OPTION_RUN_LETTERS = 1024
+UNCLAIMED_IN_DUMP = amber("db.unclaimed_encoded_option", "database.sql")
+
+
+def unclaimed_when_long(stream: bytes) -> frozenset[Finding]:
+    return frozenset({UNCLAIMED_IN_DUMP}) if len(base64.b64encode(stream).rstrip(b"=")) >= OPTION_RUN_LETTERS else frozenset()
+
+
+# Base64 letters with no file behind them (no program, archive or PHP head, no zlib header):
+# what an encrypted payload kept in an option looks like. Seeded, so the samples never change.
+OPAQUE_LETTERS = base64.b64encode(random.Random(1129).randbytes(1200)).rstrip(b"=")
+UNCLAIMED_NAME = b"xq7vlk2m_data"
+# The first eight characters, "wp_versi", stand in the sample site's wp-includes/version.php.
+CLAIMED_NAME = b"wp_version_backup"
+
+
+def option_row(name: bytes, value: bytes, table: bytes = b"wp_options") -> bytes:
+    return b"INSERT INTO `" + table + b"` VALUES (70,'" + name + b"','" + value + b"','no');\n"
+
+
+def letters(count: int) -> bytes:
+    if count > len(OPAQUE_LETTERS):
+        raise ValueError(f"OPAQUE_LETTERS holds {len(OPAQUE_LETTERS)} letters, {count} asked for")
+    return OPAQUE_LETTERS[:count]
+
+
 # Near misses, each with sound deflate behind it, so only the header check refuses them: the
 # window byte with a second byte zlib never writes, a level byte behind another first byte, and
 # 78 9c with random bytes behind it, which no inflater reads (seeded, so the sample never changes).
@@ -2968,11 +2996,13 @@ SAMPLES: list[Sample] = [
         Sample(
             f"database_encoded_compressed_{label}_block",
             site_with_database(dump_kept_as_base64(stream)),
-            frozenset({amber("db.encoded_compressed", "database.sql")}),
+            frozenset({amber("db.encoded_compressed", "database.sql"), *unclaimed_when_long(stream)}),
         )
         for label, stream in ZLIB_BLOCKS.items()
     ),
-    Sample("database_compressed_lookalikes", site_with_database(DUMP_COMPRESSED_LOOKALIKES), frozenset()),
+    # Rows of the zlib samples that hold 1,024 base64 letters or more under a name no file of the
+    # sample site mentions are amber for that too (db.unclaimed_encoded_option).
+    Sample("database_compressed_lookalikes", site_with_database(DUMP_COMPRESSED_LOOKALIKES), frozenset({UNCLAIMED_IN_DUMP})),
     Sample(
         "database_encoded_compressed_with_tail",
         site_with_database(dump_kept_as_base64(ZLIB_WITH_TAIL)),
@@ -2987,17 +3017,17 @@ SAMPLES: list[Sample] = [
     Sample(
         "database_compressed_budget_spent",
         site_with_database(DUMP_ZLIB_BUDGET_SPENT),
-        frozenset({unchecked("db.compressed_not_checked", "database.sql")}),
+        frozenset({unchecked("db.compressed_not_checked", "database.sql"), UNCLAIMED_IN_DUMP}),
     ),
     Sample(
         "database_compressed_budget_spent_in_mail",
         site_with_database(DUMP_ZLIB_BUDGET_SPENT_IN_MAIL),
-        frozenset({unchecked("db.compressed_not_checked", "database.sql")}),
+        frozenset({unchecked("db.compressed_not_checked", "database.sql"), UNCLAIMED_IN_DUMP}),
     ),
     Sample(
         "database_compressed_budget_spent_past_it",
         site_with_database(DUMP_ZLIB_PAST_BUDGET),
-        frozenset({unchecked("db.compressed_not_checked", "database.sql")}),
+        frozenset({unchecked("db.compressed_not_checked", "database.sql"), UNCLAIMED_IN_DUMP}),
     ),
     Sample("database_compressed_checksum_at_trial_end", site_with_database(dump_kept_as_base64(ZLIB_AT_TRIAL_END)), frozenset()),
     # A limit, kept on purpose: a checksum past the trial is not read.
@@ -3010,14 +3040,14 @@ SAMPLES: list[Sample] = [
     Sample(
         "database_encoded_compressed_budget_left",
         site_with_database(DUMP_ZLIB_BUDGET_LEFT),
-        frozenset({amber("db.encoded_compressed", "database.sql")}),
+        frozenset({amber("db.encoded_compressed", "database.sql"), UNCLAIMED_IN_DUMP}),
     ),
     # The budget is the copy's: the first dump spends all of it, and the real stream in the second
     # dump is not tried. Only the second met a candidate it could not try.
     Sample(
         "database_compressed_budget_shared",
         site_with_database(ZLIB_BAIT_ROW * ZLIB_BUDGET, Member("second.sql", dump_kept_as_base64(zlib.compress(ZLIB_WORDS, 6)))),
-        frozenset({unchecked("db.compressed_not_checked", "second.sql")}),
+        frozenset({unchecked("db.compressed_not_checked", "second.sql"), amber("db.unclaimed_encoded_option", "second.sql")}),
     ),
     Sample(
         "database_encoded_compressed_short",
@@ -3041,7 +3071,75 @@ SAMPLES: list[Sample] = [
     Sample(
         "database_encoded_compressed_in_mail",
         site_with_database(DUMP_COMPRESSED_IN_MAIL),
-        frozenset({amber("db.encoded_compressed", "database.sql")}),
+        frozenset({amber("db.encoded_compressed", "database.sql"), UNCLAIMED_IN_DUMP}),
+    ),
+    # An option holding a long base64 run whose name no file of the copy mentions (the first eight
+    # characters of the name are looked for).
+    Sample("database_unclaimed_option", site_with_database(option_row(UNCLAIMED_NAME, letters(1500))), frozenset({UNCLAIMED_IN_DUMP})),
+    Sample("database_claimed_option", site_with_database(option_row(CLAIMED_NAME, letters(1500))), frozenset()),
+    Sample(
+        "database_unclaimed_option_at_the_limit",
+        site_with_database(option_row(UNCLAIMED_NAME, b"note: " + letters(OPTION_RUN_LETTERS) + b".")),
+        frozenset({UNCLAIMED_IN_DUMP}),
+    ),
+    Sample(
+        "database_unclaimed_option_one_letter_short",
+        site_with_database(option_row(UNCLAIMED_NAME, letters(OPTION_RUN_LETTERS - 1) + b"." + letters(OPTION_RUN_LETTERS - 1))),
+        frozenset(),
+    ),
+    Sample("database_unclaimed_option_elsewhere", site_with_database(option_row(UNCLAIMED_NAME, letters(1500), b"wp_postmeta")), frozenset()),
+    Sample(
+        # A multisite's options table, a column list in another order, and a quote doubled in the name.
+        "database_unclaimed_option_columns",
+        site_with_database(
+            b"INSERT INTO `wp_2_options` (`autoload`, `option_value`, `option_id`, `option_name`) VALUES ('no','"
+            + letters(1500) + b"',71,'xq''7vlk');\n",
+        ),
+        frozenset({UNCLAIMED_IN_DUMP}),
+    ),
+    Sample(
+        # MariaDB's dump: VALUES alone on its line, a row per line after it.
+        "database_unclaimed_option_row_per_line",
+        site_with_database(
+            b"INSERT INTO `wp_options` VALUES\n(1,'blogname','Site','yes'),\n(70,'" + UNCLAIMED_NAME + b"','" + letters(1500) + b"','no');\n",
+        ),
+        frozenset({UNCLAIMED_IN_DUMP}),
+    ),
+    Sample(
+        # chunk_split's escaped line breaks every 76 letters, and JSON's escaped slashes, are part of the run.
+        "database_unclaimed_option_broken_into_lines",
+        site_with_database(option_row(
+            UNCLAIMED_NAME,
+            b"\\r\\n".join(letters(1500)[at:at + 76] for at in range(0, 1500, 76)).replace(b"/", b"\\\\/"),
+        )),
+        frozenset({UNCLAIMED_IN_DUMP}),
+    ),
+    Sample(
+        # The same text quoted inside a post is no options row: no line starts with it. The post's
+        # row has a line of its own, as MariaDB's dump writes it.
+        "database_unclaimed_option_quoted_in_a_post",
+        site_with_database(
+            b"INSERT INTO `wp_posts` VALUES\n(9,'How to: INSERT INTO `wp_options` VALUES (70,\\'x\\',\\'" + letters(1500) + b"\\',\\'no\\');');\n",
+        ),
+        frozenset(),
+    ),
+    Sample(
+        # A statement in a comment is never run.
+        "database_unclaimed_option_in_a_comment",
+        site_with_database(b"-- " + option_row(UNCLAIMED_NAME, letters(1500))),
+        frozenset(),
+    ),
+    Sample(
+        # A doubled quote is a quote kept in the value, and it ends the run like any other character.
+        "database_unclaimed_option_doubled_quote_in_value",
+        site_with_database(option_row(UNCLAIMED_NAME, letters(600) + b"''" + letters(1200)[600:])),
+        frozenset(),
+    ),
+    Sample(
+        # Each dump is named on its own; the second one's option has an owner.
+        "database_unclaimed_option_in_two_dumps",
+        site_with_database(option_row(UNCLAIMED_NAME, letters(1500)), Member("old.sql", option_row(CLAIMED_NAME, letters(1500)))),
+        frozenset({UNCLAIMED_IN_DUMP}),
     ),
     # gzcompress at level 0 stores the PHP as it is: named as the code it plainly is.
     Sample(
@@ -3711,6 +3809,13 @@ SAMPLES: list[Sample] = [
     # A database dump dropped on the page by itself (engine.js scanDumpAlone): a gzip that holds no
     # tar, or a plain .sql. The dump's own checks run; whether its active plugins are in the copy
     # cannot be checked without the copy, and that is said instead of a finding.
+    Sample(
+        # Without the copy no file can name the option, so it is not called unclaimed.
+        "dump_alone_unclaimed_option",
+        lambda: SITE_ADDRESS_SQL + option_row(UNCLAIMED_NAME, letters(1500)),
+        frozenset({unchecked("scan.dump_only")}),
+        file_name="database.sql",
+    ),
     Sample(
         "dump_alone_packed",
         lambda: gzip.compress(SITE_ADDRESS_SQL + DUMP_EVAL, mtime=0),

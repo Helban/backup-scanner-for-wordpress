@@ -203,9 +203,10 @@ const dumpAlone = (file) => {
 };
 
 // A dump dropped on the page by itself gets the database checks, and the file checks have
-// nothing to look at. Whether the plugins it calls active are in the copy cannot be known
-// without the copy, so that finding is left out (every active plugin would be "missing") and
-// the report says so instead.
+// nothing to look at. Whether the plugins it calls active are in the copy, and whether a file of
+// the copy names an option, cannot be known without the copy, so those findings are left out
+// (every active plugin would be "missing", every such option unclaimed) and the report says so.
+const NEEDS_THE_COPY = new Set(['db.active_plugin_missing', 'db.unclaimed_encoded_option']);
 const scanDumpAlone = async (source, archive, reporter, { emit, alive }) => {
   const [dump] = archive.entries;
   emit({ type: 'opened', files: 1, folders: 0, declaredBytes: dump.uncompressedSize });
@@ -216,7 +217,7 @@ const scanDumpAlone = async (source, archive, reporter, { emit, alive }) => {
     archive,
     reporter: {
       report: (rule, path, params) => {
-        if (rule !== 'db.active_plugin_missing') reporter.report(rule, path, params);
+        if (!NEEDS_THE_COPY.has(rule)) reporter.report(rule, path, params);
       },
     },
     progress: (update) => emit({ type: 'progress', ...update }),

@@ -543,12 +543,17 @@ const FINDING_TEXT = new Map([
     const key = params.get('key') ?? 0;
     const run = `co najmniej ${formatCount(letters)} ${plural(letters, { one: 'znak', few: 'znaki', many: 'znaków' })} tekstu base64`;
     const start = `pierwszych ${formatCount(key)} ${plural(key, { one: 'znaku', few: 'znaków', many: 'znaków' })}`;
-    if (options === 1) {
-      return `Opcja w bazie${example === '' ? '' : ` ${example}`} trzyma ${run}, a żaden plik kopii nie zawiera ${start} jej nazwy. `
-        + 'Wtyczki nazywają swoje opcje w kodzie, więc poszukaj tego, co ją odczytuje: nie ma tego w plikach kopii.';
+    const isOne = options === 1;
+    const name = isOne ? 'jej nazwy' : 'ich nazw';
+    const searched = params.get('search') === 'time'
+      ? `skaner przestał szukać ${start} ${name} w plikach tekstowych kopii po ${formatCount(params.get('seconds') ?? 0)} s, zanim je znalazł`
+      : `żaden plik tekstowy kopii (PHP, JavaScript i podobne) nie zawiera ${start} ${name}`;
+    if (isOne) {
+      return `Opcja w bazie${example === '' ? '' : ` ${example}`} trzyma ${run}, a ${searched}. `
+        + 'Wtyczki nazywają swoje opcje w kodzie, więc poszukaj tego, co ją odczytuje.';
     }
-    return `Opcje w bazie, które trzymają ${run} i których ${start} nazwy nie zawiera żaden plik kopii: ${formatCount(options)}${example === '' ? '' : ` (jedna z nich: ${example})`}. `
-      + 'Wtyczki nazywają swoje opcje w kodzie, więc poszukaj tego, co je odczytuje: nie ma tego w plikach kopii.';
+    return `Opcje w bazie, które trzymają ${run}: ${formatCount(options)}${example === '' ? '' : ` (jedna z nich: ${example})`}, a ${searched}. `
+      + 'Wtyczki nazywają swoje opcje w kodzie, więc poszukaj tego, co je odczytuje.';
   }],
   ['db.external_script_host', (params) => (
     params.get('hosts') === 1

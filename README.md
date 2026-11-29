@@ -82,7 +82,7 @@ and fails if the marker shows up in any request
   to other hosts. ([details](docs/rules.md#server-settings))
 - The database dump: `eval` of `base64_decode`, a program, PHP, an archive or zlib data (what
   PHP's `gzcompress` writes) kept in a row as base64 text, an option holding 1,024 base64 letters
-  or more whose name (its first 8 characters) no file of the copy mentions, PHP kept by snippet
+  or more whose name (its first 8 characters) no text file of the copy mentions, PHP kept by snippet
   plugins, scripts loaded from other hosts, text written for an AI assistant that reads the copy. A `.sql` file
   is read as it is, a `.sql.gz` and
   UpdraftPlus's `-db.gz` are unpacked on the way, every gzip member of the latter and not only
@@ -144,8 +144,9 @@ ones.
   or UpdraftPlus's encrypted `.gz.crypt` is not opened.
 - Encrypted or unknown base64 kept in an option, when a file of the copy names the start of the
   option's name. That includes the loader that reads it (the loader is then judged as code), a
-  name that starts like one WordPress or a plugin of the copy uses (`_transient_`, `widget_`), and
-  a value under 1,024 letters. Measured on seven honest copies, five fresh ones and one site of 54
+  name that starts like one WordPress or a plugin of the copy uses (`_transient_`, `widget_`), a
+  value under 1,024 letters, and a row written by hand in a shape no dumper writes (`INSERT ...
+  SET`, a hex literal, an `UPDATE`). Measured on seven honest copies, five fresh ones and one site of 54
   plugins before and after 32 of them were uninstalled: the finding never fired; sites with years
   of licence keys and connected accounts were not measured.
   ([details](docs/rules.md#an-option-nobody-names))
@@ -248,8 +249,8 @@ every one of those tests on the untouched scanner and stops if any fails there: 
 fails anyway would make every mutation it guards look caught.
 
 `SCANNER_BROWSER=firefox` or `webkit` runs the same suite there. Measured on 2026-11-29 with
-Chromium 151, Firefox 153 and WebKit 26.5: 738 tests pass in all three (the one live test is
-off by default), and 863 of 863 mutations are caught. The same suite can be pointed at a site
+Chromium 151, Firefox 153 and WebKit 26.5: 757 tests pass in all three (the one live test is
+off by default), and 883 of 883 mutations are caught. The same suite can be pointed at a site
 that carries the scanner, with that site's own header rules (`SCANNER_SITE_ROOT`,
 `SCANNER_PAGE_PATH` and `SCANNER_SERVED`, described in `tests/serve.py`); the pages at
 helban.dev are tested that way before a release. The tests never reach wordpress.org or

@@ -27,7 +27,7 @@ WORKER_SIDE_FILES = (
     "zip-reader.js", "inflate.js", "gunzip.js", "crc32.js", "signatures.js", "rules.js", "sanitize.js",
     "php-lexer.js", "php-rules.js", "code-rules.js", "config-rules.js", "database.js", "text-rules.js",
     "indicators.js", "excerpt.js", "program-scan.js", "tar-archive.js", "tar-reader.js", "tar-form.js", "gzip-source.js",
-    "unclaimed-options.js",
+    "unclaimed-options.js", "option-rows.js",
 )
 
 FETCH_OUTCOME = """async (url) => {

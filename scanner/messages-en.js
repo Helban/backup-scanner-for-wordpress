@@ -546,12 +546,17 @@ const FINDING_TEXT = new Map([
     const example = String(params.get('example') ?? '');
     const run = `at least ${withNoun(params.get('letters') ?? 0, 'letter', 'letters')} of base64 text`;
     const key = withNoun(params.get('key') ?? 0, 'character', 'characters');
-    if (options === 1) {
-      return `An option in the database${example === '' ? '' : `, ${example},`} holds ${run}, and no file of the copy holds the first ${key} of its name. `
-        + 'Plugins name their options in their code, so look for what reads this one: it is not in the copy\'s files.';
+    const isOne = options === 1;
+    const its = isOne ? 'its name' : 'their names';
+    const searched = params.get('search') === 'time'
+      ? `the scanner stopped looking for the first ${key} of ${its} in the copy's text files after ${formatCount(params.get('seconds') ?? 0)} s, before it found them`
+      : `no text file of the copy (PHP, JavaScript and the like) holds the first ${key} of ${its}`;
+    if (isOne) {
+      return `An option in the database${example === '' ? '' : `, ${example},`} holds ${run}, and ${searched}. `
+        + 'Plugins name their options in their code, so look for what reads this one.';
     }
-    return `${formatCount(options)} options in the database hold ${run} each, and no file of the copy holds the first ${key} of their names${example === '' ? '' : ` (one of them: ${example})`}. `
-      + 'Plugins name their options in their code, so look for what reads these: it is not in the copy\'s files.';
+    return `${formatCount(options)} options in the database hold ${run} each${example === '' ? '' : ` (one of them: ${example})`}, and ${searched}. `
+      + 'Plugins name their options in their code, so look for what reads these.';
   }],
   ['db.external_script_host', (params) => (
     params.get('hosts') === 1

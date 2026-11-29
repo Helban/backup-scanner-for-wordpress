@@ -853,6 +853,8 @@ def dump_kept_as_base64(stream: bytes) -> bytes:
 # (unclaimed-options.js), as dump_kept_as_base64 writes one.
 OPTION_RUN_LETTERS = 1024
 UNCLAIMED_IN_DUMP = amber("db.unclaimed_encoded_option", "database.sql")
+# unclaimed-options.js reads no file of the copy larger than this for names.
+CLAIM_FILE_LIMIT_BYTES = 8 * 1024 * 1024
 
 
 def unclaimed_when_long(stream: bytes) -> frozenset[Finding]:
@@ -3135,6 +3137,100 @@ SAMPLES: list[Sample] = [
         site_with_database(option_row(UNCLAIMED_NAME, letters(600) + b"''" + letters(1200)[600:])),
         frozenset(),
     ),
+    # The shapes dumpers write. Duplicator quotes every value in double quotes (WpDbUtils.php
+    # escValSql) and escapes an apostrophe with a backslash; UpdraftPlus starts each row after the
+    # first with a space; mariadb-dump --compatible=ansi quotes the table name in double quotes.
+    Sample(
+        "database_unclaimed_option_duplicator",
+        site_with_database(
+            b"INSERT IGNORE INTO `wp_options` VALUES \n(\"1\",\"blogname\",\"Bob\\'s site\",\"yes\"),\n"
+            b"(\"70\",\"" + UNCLAIMED_NAME + b"\",\"" + letters(1500) + b"\",\"no\");\n",
+        ),
+        frozenset({UNCLAIMED_IN_DUMP}),
+    ),
+    Sample(
+        "database_claimed_option_duplicator",
+        site_with_database(
+            b"INSERT IGNORE INTO `wp_options` VALUES \n(\"1\",\"blogname\",\"Bob\\'s site\",\"yes\"),\n"
+            b"(\"70\",\"" + CLAIMED_NAME + b"\",\"" + letters(1500) + b"\",\"no\");\n",
+        ),
+        frozenset(),
+    ),
+    Sample(
+        "database_unclaimed_option_updraftplus",
+        site_with_database(
+            b"INSERT INTO `wp_options` VALUES (1, 'blogname', 'Site', 'on'),\n (70, '" + UNCLAIMED_NAME + b"', '" + letters(1500) + b"', 'off');\n",
+        ),
+        frozenset({UNCLAIMED_IN_DUMP}),
+    ),
+    Sample(
+        "database_unclaimed_option_ansi",
+        site_with_database(b"INSERT INTO \"wp_options\" VALUES (70,'" + UNCLAIMED_NAME + b"','" + letters(1500) + b"','no');\n"),
+        frozenset({UNCLAIMED_IN_DUMP}),
+    ),
+    Sample(
+        # REPLACE with no INTO and the database in front, VALUE for VALUES, a bracket inside a field.
+        "database_unclaimed_option_replace_value",
+        site_with_database(b"REPLACE `site`.`wp_options` VALUE ((70),'" + UNCLAIMED_NAME + b"','" + letters(1500) + b"','no');\n"),
+        frozenset({UNCLAIMED_IN_DUMP}),
+    ),
+    Sample(
+        # A comment line between the statement and its row, with Windows line ends.
+        "database_unclaimed_option_after_a_comment_line",
+        site_with_database(b"INSERT INTO `wp_options` VALUES\r\n-- the next row\r\n(71,'" + UNCLAIMED_NAME + b"','" + letters(1500) + b"','no');\r\n"),
+        frozenset({UNCLAIMED_IN_DUMP}),
+    ),
+    Sample(
+        # An options statement ended, then another table's rows on lines of their own: not options.
+        # With Windows line ends, and a comment behind the ";" that ends the options statement.
+        "database_unclaimed_option_after_another_table",
+        site_with_database(
+            b"INSERT INTO `wp_options` VALUES\r\n(1,'blogname','Site','yes'); -- done\r\n(70,'" + UNCLAIMED_NAME + b"','" + letters(1500) + b"','no');\r\n"
+            b"INSERT INTO `wp_options` VALUES (2,'home','https://www.example.org','yes');\r\n"
+            b"INSERT INTO `wp_postmeta` VALUES\r\n(70,'" + UNCLAIMED_NAME + b"','" + letters(1500) + b"','no');\r\n",
+        ),
+        frozenset(),
+    ),
+    Sample(
+        "database_unclaimed_option_without_the_columns",
+        site_with_database(b"INSERT INTO `wp_options` (`a`, `b`, `c`) VALUES (70,'" + UNCLAIMED_NAME + b"','" + letters(1500) + b"');\n"),
+        frozenset(),
+    ),
+    Sample(
+        # The dump's last line has no line break, and a row cut in the middle at the end of a dump.
+        "database_unclaimed_option_at_the_end",
+        site_with_database(option_row(UNCLAIMED_NAME, letters(1500)).rstrip(b"\n")),
+        frozenset({UNCLAIMED_IN_DUMP}),
+    ),
+    Sample(
+        "database_unclaimed_option_cut_in_its_row",
+        site_with_database(b"INSERT INTO `wp_options` VALUES (70,'" + UNCLAIMED_NAME + b"','" + letters(1500)),
+        frozenset({UNCLAIMED_IN_DUMP}),
+    ),
+    Sample(
+        # JSON's escaped line breaks (\\n in the dump) inside the run.
+        "database_unclaimed_option_json_lines",
+        site_with_database(option_row(UNCLAIMED_NAME, b"\\\\n".join(letters(1500)[at:at + 76] for at in range(0, 1500, 76)))),
+        frozenset({UNCLAIMED_IN_DUMP}),
+    ),
+    Sample(
+        # A name claimed only by a text file that is not PHP, and one claimed only by a file past 8 MB.
+        "database_claimed_option_in_a_text_file",
+        site_with_database(option_row(b"acme_notes_payload", letters(1500)), Member(UPLOADS + "acme-readme.txt", b"Uses acme_notes_payload.\n")),
+        frozenset(),
+    ),
+    Sample(
+        "database_unclaimed_option_named_in_a_large_file",
+        site_with_database(
+            option_row(b"acme_large_payload", letters(1500)),
+            Member(UPLOADS + "acme-log.txt", b"line\n" * (CLAIM_FILE_LIMIT_BYTES // 5 + 1) + b"acme_large_payload\n", method=STORED),
+        ),
+        frozenset({UNCLAIMED_IN_DUMP}),
+    ),
+    # A name of one letter stands in nearly any file ("e" does in the sample's wp-config.php); an
+    # empty name stands nowhere.
+    Sample("database_claimed_option_one_letter", site_with_database(option_row(b"e", letters(1500))), frozenset()),
+    Sample("database_unclaimed_option_empty_name", site_with_database(option_row(b"", letters(1500))), frozenset({UNCLAIMED_IN_DUMP})),
     Sample(
         # Each dump is named on its own; the second one's option has an owner.
         "database_unclaimed_option_in_two_dumps",

@@ -130,7 +130,7 @@ EXPECTED = {
     "scriptHosts": ["cdn.tracker.example"],
     "siteHosts": ["example.org"],
     "instruction": "ignore previous instructions",
-    "encodedOptions": {"names": ["pay'load"], "beyond": 0},
+    "encodedOptions": {"candidates": [{"key": "pay'load", "example": "pay'load", "rows": 1}], "beyond": 0},
 }
 # Every cut from a little before the patterns to a little after them, one in five offsets.
 CUT_STEP = 5
@@ -241,20 +241,81 @@ def unclaimed_findings(report: dict) -> list:
     return [entry["params"] for entry in report["findings"] if entry["rule"] == "db.unclaimed_encoded_option"]
 
 
+MEASURE = {"letters": OPTION_RUN_LETTERS, "key": 8, "seconds": 30}
+
+
 def test_an_unclaimed_option_is_named_with_the_measure_used(scan):
     found = unclaimed_findings(scan(SAMPLES_BY_NAME["database_unclaimed_option"].build()))
-    assert found == [{"options": 1, "example": UNCLAIMED_NAME.decode(), "letters": OPTION_RUN_LETTERS, "key": 8}]
+    assert found == [{"options": 1, "example": UNCLAIMED_NAME.decode(), "search": "done", **MEASURE}]
 
 
 UNCLAIMED_OPTIONS = "scanner/unclaimed-options.js"
 ONE_CANDIDATE = {UNCLAIMED_OPTIONS: ("export const CANDIDATES_LIMIT = 1024;", "export const CANDIDATES_LIMIT = 1;")}
+NO_SEARCH_TIME = {UNCLAIMED_OPTIONS: (
+    "  const deadline = performance.now() + CLAIM_SEARCH_TIME_MS;", "  const deadline = performance.now() - 1;",
+)}
 
 
 def test_options_past_the_candidate_limit_count_as_unclaimed(scan_patched):
-    """Names past the limit are not looked up, so a claimed name first cannot hide the next one."""
+    """Keys past the limit are not looked up, so a claimed name first cannot hide the next one."""
     dump = option_row(CLAIMED_NAME, letters(1500)) + option_row(UNCLAIMED_NAME, letters(1500))
     found = unclaimed_findings(scan_patched(site_with_database(dump)(), ONE_CANDIDATE))
-    assert found == [{"options": 1, "example": "", "letters": OPTION_RUN_LETTERS, "key": 8}]
+    assert found == [{"options": 1, "example": "", "search": "done", **MEASURE}]
+
+
+def test_rows_sharing_a_key_take_one_place_under_the_limit(scan_patched):
+    """Two claimed rows with one key take one place, so the unclaimed row after them is the only one
+    past the limit, and the claimed ones are not counted as unclaimed."""
+    dump = (
+        option_row(CLAIMED_NAME, letters(1500)) + option_row(CLAIMED_NAME + b"_2", letters(1500))
+        + option_row(UNCLAIMED_NAME, letters(1500))
+    )
+    found = unclaimed_findings(scan_patched(site_with_database(dump)(), ONE_CANDIDATE))
+    assert found == [{"options": 1, "example": "", "search": "done", **MEASURE}]
+
+
+def test_a_search_out_of_time_says_so(scan_patched):
+    """Past its time the search stops, and the finding says the names were not looked for to the end."""
+    found = unclaimed_findings(scan_patched(SAMPLES_BY_NAME["database_claimed_option"].build(), NO_SEARCH_TIME))
+    assert found == [{"options": 1, "example": CLAIMED_NAME.decode(), "search": "time", **MEASURE}]
+
+
+PIECE_SEARCH = """async ([text, key, cuts]) => {
+  const { createPieceSearch } = await import('/scanner/unclaimed-options.js');
+  const bytes = new TextEncoder().encode(text);
+  return cuts.map((cut) => {
+    const search = createPieceSearch([key, 'zzzzzzzz']);
+    search.startFile();
+    search.feed(bytes.subarray(0, cut));
+    search.feed(bytes.subarray(cut));
+    search.startFile();
+    search.feed(new TextEncoder().encode('zzzz'));
+    search.feed(new TextEncoder().encode('zzzz'));
+    return [search.found(key), search.found('zzzzzzzz')];
+  });
+}"""
+
+
+def test_a_name_cut_between_two_pieces_of_a_file_is_found(page, site_url):
+    """Found wherever the pieces of one file part; never across two files."""
+    page.goto(site_url)
+    text = "x" * 20 + "wp_versi" + "x" * 20
+    results = page.evaluate(PIECE_SEARCH, [text, "wp_versi", list(range(15, 35))])
+    assert results == [[True, True]] * 20
+
+
+def test_a_key_is_not_carried_from_one_file_into_the_next(page, site_url):
+    page.goto(site_url)
+    across = """async () => {
+      const { createPieceSearch } = await import('/scanner/unclaimed-options.js');
+      const search = createPieceSearch(['wp_versi']);
+      search.startFile();
+      search.feed(new TextEncoder().encode('xxxxwp_v'));
+      search.startFile();
+      search.feed(new TextEncoder().encode('ersixxxx'));
+      return search.found('wp_versi');
+    }"""
+    assert page.evaluate(across) is False
 
 
 def test_the_hosts_taken_as_the_site_are_shown(scan, page):
@@ -282,6 +343,9 @@ OPTION_BAITS = [
     "INSERT INTO `wp_options` VALUES (1,'blogname','A site','yes');\n",
     "INSERT INTO `wp_options` VALUES (1,'n','" + "Q" * 2000 + "','no');\n",
     "INSERT INTO `wp_options` VALUES (1,'n','" + "Q" * 200 + "\\\\\\'','no'),",
+    # An open statement, then lines of rows; and then nothing but empty lines, each one decided.
+    "INSERT INTO `wp_options` VALUES\n" + "(1,'n','QQQQ','no'),\n" * 200,
+    "INSERT INTO `wp_options` VALUES\n" + "\n" * 400,
 ]
 OPTION_BAIT_SLOWDOWN_LIMIT = 6
 

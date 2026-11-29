@@ -27,7 +27,7 @@ EVERY_SENTENCE = """async ([language, variants]) => {
     what: 'exec', line: 12, extension: '.jpeg', bytes: 2048, files: 3, phpFiles: 3, example: 'folder/file.php', missing: 2,
     plugins: 4, hosts: 2, entries: 70000, codes: 'U+202E', campaign: 'fake_backup_2026_11', fields: 'name size',
     localName: 'other.php', otherName: 'other.php', offset: 10, method: 99, error: 'TypeError', components: 2, kind: 'zip', reason: 'format',
-    letters: 1024, key: 8, options: 2,
+    letters: 1024, key: 8, options: 2, seconds: 30, search: 'done',
   };
   const sentences = [];
   for (const rule of RULES.keys()) {
@@ -76,6 +76,8 @@ VARIANTS = {
     "table": ["wp_options", ""],
     # An option's name, and none when every unclaimed option lay past the names looked up.
     "example": ["folder/file.php", ""],
+    # Whether the search for option names in the copy's files ran to its end.
+    "search": ["done", "time"],
     **{parameter: COUNTS for parameter in ["files", "phpFiles", "missing", "plugins", "hosts", "entries", "components", "options"]},
 }
 BROKEN_TEXT = ("undefined", "NaN", "[object", "null")

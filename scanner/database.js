@@ -28,7 +28,8 @@ import { createGunzip, unpacksAsZlib } from './gunzip.js';
 import { bytesOf, decodeBase64, packedFileIn } from './php-rules.js';
 import { holdsPhpOpenTag } from './signatures.js';
 import { LONGEST_INSTRUCTION, findInstruction } from './text-rules.js';
-import { NAME_KEY_LENGTH, OPTION_RUN_LETTERS, createOptionRowReader, findUnclaimedNames } from './unclaimed-options.js';
+import { OPTION_RUN_LETTERS, createOptionRowReader } from './option-rows.js';
+import { CLAIM_SEARCH_TIME_MS, NAME_KEY_LENGTH, findUnclaimedKeys } from './unclaimed-options.js';
 
 // Every match is judged with this many characters after it and LOOKBEHIND before it. The tail
 // of one piece is carried into the next, so a match cut in two by the stream is still seen,
@@ -160,15 +161,24 @@ export const checkDatabases = async (container, dumps, presentPlugins) => {
   return siteHosts;
 };
 
+// `encodedOptions` holds, per dump, its candidate keys (option-rows.js) and the rows past the
+// limit. A dump with rows past the limit has CANDIDATES_LIMIT keys, so it has candidates too.
 const reportUnclaimedOptions = async (container, encodedOptions) => {
-  const names = [...new Set(encodedOptions.flatMap((dump) => dump.names))];
-  if (names.length === 0 && encodedOptions.every((dump) => dump.beyond === 0)) return;
-  const unclaimed = new Set(await findUnclaimedNames(container, names));
-  for (const { path, names: dumpNames, beyond } of encodedOptions) {
-    const unclaimedHere = dumpNames.filter((name) => unclaimed.has(name));
-    if (unclaimedHere.length + beyond === 0) continue;
+  const keys = [...new Set(encodedOptions.flatMap((dump) => dump.candidates.map((candidate) => candidate.key)))];
+  if (keys.length === 0) return;
+  const { unclaimed, isComplete } = await findUnclaimedKeys(container, keys);
+  const unclaimedKeys = new Set(unclaimed);
+  for (const { path, candidates, beyond } of encodedOptions) {
+    const unclaimedHere = candidates.filter((candidate) => unclaimedKeys.has(candidate.key));
+    const options = unclaimedHere.reduce((total, candidate) => total + candidate.rows, beyond);
+    if (options === 0) continue;
     container.reporter.report('db.unclaimed_encoded_option', path, {
-      options: unclaimedHere.length + beyond, example: unclaimedHere[0] ?? '', letters: OPTION_RUN_LETTERS, key: NAME_KEY_LENGTH,
+      options,
+      example: unclaimedHere[0]?.example ?? '',
+      letters: OPTION_RUN_LETTERS,
+      key: NAME_KEY_LENGTH,
+      search: isComplete ? 'done' : 'time',
+      seconds: CLAIM_SEARCH_TIME_MS / 1000,
     });
   }
 };
@@ -256,9 +266,9 @@ export const createDumpReader = (zlibTrials = createTrialBudget()) => {
     scriptHosts: new Set(),
     siteHosts: new Set(),
     instruction: null,
-    // Options rows whose value holds a long base64 run, set by finish(): their names (up to
-    // unclaimed-options.js CANDIDATES_LIMIT) and how many more there were.
-    encodedOptions: { names: [], beyond: 0 },
+    // Options rows whose value holds a long base64 run, set by finish(): per name key, its first
+    // name and its rows (option-rows.js), and the rows past the key limit.
+    encodedOptions: { candidates: [], beyond: 0 },
   };
   // Takes every character once, before it is joined to the carried tail.
   const optionRows = createOptionRowReader();
@@ -308,7 +318,7 @@ export const createDumpReader = (zlibTrials = createTrialBudget()) => {
       const text = decoder.decode();
       optionRows.feed(text);
       optionRows.finish();
-      found.encodedOptions = { names: optionRows.candidates(), beyond: optionRows.beyond };
+      found.encodedOptions = { candidates: optionRows.candidates(), beyond: optionRows.beyond };
       searchLast(carry + text);
     },
   };

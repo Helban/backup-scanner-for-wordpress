@@ -22,7 +22,7 @@
 import { ENCODED_MIN_LENGTH } from './code-rules.js';
 import { withoutWww } from './config-rules.js';
 import { DAMAGED, PROGRESS_INTERVAL_MS, streamWholeFile } from './entries.js';
-import { createGunzip, unpacksAsDeflate } from './gunzip.js';
+import { createGunzip, unpacksAsZlib } from './gunzip.js';
 import { bytesOf, decodeBase64, packedFileIn } from './php-rules.js';
 import { holdsPhpOpenTag } from './signatures.js';
 import { LONGEST_INSTRUCTION, findInstruction } from './text-rules.js';
@@ -96,24 +96,25 @@ const ESCAPED_BREAK = /\\+[nr]/g;
 // the same mark would turn a random string in always-loaded code red, and the PHP checks read
 // gzuncompress of base64_decode as a shape there. Two bytes are weak: random base64 has them
 // once in 16,384 runs, and a WordPress 6.8 password hash is such a run, one per account. So the
-// start of what follows is also unpacked; random bytes break deflate within a few bytes. Only
+// start of what follows is also unpacked, and a stream that ends there must end in its right
+// checksum, as PHP's gzuncompress asks; random bytes break deflate within a few bytes. Only
 // TRIAL_INPUT_BYTES of it: a dump built of runs whose every head unpacks far (dynamic blocks with
-// wide tables, matches that grow the output) cost up to 550 times plain rows with the whole
-// 576-byte head (second review 2026-11-25, H1), and stalled the scan in WebKit.
+// wide tables, matches that grow the output) cost up to 550 times plain rows when the whole
+// 576-byte head was unpacked, and stalled the scan in WebKit.
 const ZLIB_RULE = 'db.encoded_compressed';
 const ZLIB_UNCHECKED_RULE = 'db.compressed_not_checked';
-// An honest dump has a candidate once in some 16,384 base64 runs, so this many is a dump built
-// against the trial. Spent on the costliest candidate measured (32 letters of 15-bit code tables
-// and a broken block), 4,096 trials took about 0.25 s in Node and more in WebKit, where 8 MB of that
-// candidate read 15.6 times slower than plain rows (2026-11-25); hence a quarter of that.
+// An honest copy has a candidate once in some 16,384 base64 runs, so this many is a copy built
+// against the trial. It is one budget for the whole copy, not one per dump: a copy can hold any
+// number of dumps. Spent on the costliest candidate measured (32 letters of 15-bit code tables
+// and a broken block), 4,096 trials took about 0.25 s in Node and more in WebKit, where 8 MB of
+// that candidate read 15.6 times slower than plain rows; hence a quarter of that.
 const ZLIB_TRIAL_BUDGET = 1024;
 const ZLIB_WINDOW_BYTE = 0x78;
 const ZLIB_LEVEL_BYTES = new Set([0x01, 0x5e, 0x9c, 0xda]);
 const ZLIB_HEADER_BYTES = 2;
+// Deflate read in a trial, and the checksum of a stream that ends inside them.
 const TRIAL_INPUT_BYTES = 64;
-// 64 bytes are 512 bits; a match of 258 bytes takes at least 2 bits with dynamic codes, so the
-// trial unpacks under 66 KB, and a trial that passes the limit counts as unpacked.
-const TRIAL_LIMIT_BYTES = 64 * 1024;
+const ADLER_BYTES = 4;
 
 // mysqldump's .sql, the same packed with gzip, and the database file of UpdraftPlus,
 // backup_<date>-<site>-db.gz (-db1.gz and on for further databases; its backup.php).
@@ -128,8 +129,9 @@ const GZIP_START = [0x1f, 0x8b];
 // Reads every dump in `dumps` and reports what it finds. Returns the site's host names.
 export const checkDatabases = async (container, dumps, presentPlugins) => {
   const siteHosts = new Set();
+  const zlibTrials = createTrialBudget();
   for (const entry of dumps) {
-    const reading = createDumpReader();
+    const reading = createDumpReader(zlibTrials);
     const input = createDumpInput(reading, container.alive);
     const reportProgress = createProgress(entry, container.progress);
     const failure = await streamWholeFile(container, entry, (piece) => {
@@ -220,14 +222,14 @@ const reportDump = (reporter, { path, found }, presentPlugins) => {
 
 // Takes the dump piece by piece (feed), then finish(); `found` holds the result. Exported for
 // the test that cuts one dump at every offset. A piece is read at once and never kept.
-export const createDumpReader = () => {
+// `zlibTrials` is the copy's budget of trial unpackings, shared by all its dumps.
+export const createDumpReader = (zlibTrials = createTrialBudget()) => {
   const decoder = new TextDecoder('latin1');
   const found = {
     evalOfDecoded: false,
     // Rule -> { what, table } of the first file of that kind found as base64 text.
     encodedFiles: new Map(),
-    // Trial unpackings spent on zlib candidates (noteEncodedFile), never more than the budget.
-    zlibTrials: 0,
+    zlibTrials,
     snippetRows: false,
     activePlugins: new Set(),
     scriptHosts: new Set(),
@@ -384,8 +386,9 @@ const noteEncodedFile = (reading, runStart, head) => {
   const decoded = decodeBase64(reading.text.slice(head.start, head.end).replace(ESCAPED_BREAK, ''));
   let file = encodedFileIn(decoded);
   if (file === null && isZlibCandidate(decoded, reading.found)) {
-    file = zlibFileIn(decoded, reading.found.zlibTrials);
-    reading.found.zlibTrials = Math.min(reading.found.zlibTrials + 1, ZLIB_TRIAL_BUDGET);
+    const budget = reading.found.zlibTrials;
+    file = zlibFileIn(decoded, budget.spent);
+    budget.spent = Math.min(budget.spent + 1, ZLIB_TRIAL_BUDGET);
   }
   if (file === null || reading.found.encodedFiles.has(file.rule)) return;
   const { rule, ...params } = file;
@@ -461,9 +464,9 @@ const encodedFileIn = (decoded) => {
 
 // For rows only, a zlib stream, judged after the rest: gzcompress at level 0 stores the text as it
 // is, so its <?php stays readable and the finding can say it is code. A candidate costs a trial
-// unpacking, so a dump gets ZLIB_TRIAL_BUDGET of them (counted in noteEncodedFile) and none once
-// its zlib finding is named (it is named once per dump anyway). A dump that runs out is told so
-// under "Not checked".
+// unpacking, so the copy gets ZLIB_TRIAL_BUDGET of them (counted in noteEncodedFile) and a dump
+// none once its zlib finding is named (it is named once per dump anyway). Each dump that meets a
+// candidate after the budget ran out is told so under "Not checked".
 const isZlibCandidate = (decoded, found) => (
   !found.encodedFiles.has(ZLIB_RULE)
   && decoded.charCodeAt(0) === ZLIB_WINDOW_BYTE
@@ -472,9 +475,11 @@ const isZlibCandidate = (decoded, found) => (
 
 const zlibFileIn = (decoded, trialsSpent) => {
   if (trialsSpent === ZLIB_TRIAL_BUDGET) return { rule: ZLIB_UNCHECKED_RULE, trials: ZLIB_TRIAL_BUDGET };
-  const deflate = bytesOf(decoded).subarray(ZLIB_HEADER_BYTES, ZLIB_HEADER_BYTES + TRIAL_INPUT_BYTES);
-  return unpacksAsDeflate(deflate, TRIAL_LIMIT_BYTES) ? { rule: ZLIB_RULE } : null;
+  const stream = bytesOf(decoded).subarray(ZLIB_HEADER_BYTES, ZLIB_HEADER_BYTES + TRIAL_INPUT_BYTES + ADLER_BYTES);
+  return unpacksAsZlib(stream) ? { rule: ZLIB_RULE } : null;
 };
+
+const createTrialBudget = () => ({ spent: 0 });
 
 const lineStartOf = (text, at) => (at <= 0 ? 0 : text.lastIndexOf('\n', at - 1) + 1);
 

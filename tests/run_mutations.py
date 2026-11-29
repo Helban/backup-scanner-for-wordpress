@@ -164,7 +164,7 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
     ),
     Mutation(
         "zlib kept as base64 in a row not told", DATABASE,
-        "return unpacksAsDeflate(deflate, TRIAL_LIMIT_BYTES) ? { rule: ZLIB_RULE } : null;", "return null;",
+        "return unpacksAsZlib(stream) ? { rule: ZLIB_RULE } : null;", "return null;",
         (sample("database_encoded_compressed_default"),),
     ),
     *(
@@ -175,24 +175,61 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
     Mutation("any second byte taken for a level byte", DATABASE, "ZLIB_LEVEL_BYTES.has(decoded.charCodeAt(1))", "true", (sample("database_compressed_lookalikes"),)),
     Mutation(
         "bytes behind a zlib header not unpacked", DATABASE,
-        "return unpacksAsDeflate(deflate, TRIAL_LIMIT_BYTES) ? { rule: ZLIB_RULE } : null;", "return { rule: ZLIB_RULE };",
+        "return unpacksAsZlib(stream) ? { rule: ZLIB_RULE } : null;", "return { rule: ZLIB_RULE };",
         (sample("database_compressed_lookalikes"),),
     ),
     Mutation(
-        "the zlib header unpacked as deflate", DATABASE, "bytesOf(decoded).subarray(ZLIB_HEADER_BYTES, ZLIB_HEADER_BYTES + TRIAL_INPUT_BYTES)",
-        "bytesOf(decoded).subarray(0, TRIAL_INPUT_BYTES)", (sample("database_encoded_compressed_default"),),
+        "the zlib header unpacked as deflate", DATABASE,
+        "bytesOf(decoded).subarray(ZLIB_HEADER_BYTES, ZLIB_HEADER_BYTES + TRIAL_INPUT_BYTES + ADLER_BYTES)",
+        "bytesOf(decoded).subarray(0, TRIAL_INPUT_BYTES + ADLER_BYTES)", (sample("database_encoded_compressed_default"),),
     ),
     Mutation(
-        "a stream that unpacks to its end refused", GUNZIP, "return outcome.state !== 'damaged' || outcome.lastBlockEnded;",
-        "return outcome.state === 'too_large';", (sample("database_encoded_compressed_default"), sample("database_encoded_compressed_stored_block")),
+        "the checksum at the end of the trial cut off", DATABASE, "TRIAL_INPUT_BYTES + ADLER_BYTES)", "TRIAL_INPUT_BYTES)",
+        (sample("database_compressed_bad_checksums"),),
+    ),
+    Mutation("the trial cut to 16 bytes", DATABASE, "const TRIAL_INPUT_BYTES = 64;", "const TRIAL_INPUT_BYTES = 16;", (sample("database_compressed_broken_in_trial"),)),
+    Mutation(
+        "the trial run to 128 bytes", DATABASE, "const TRIAL_INPUT_BYTES = 64;", "const TRIAL_INPUT_BYTES = 128;",
+        (sample("database_encoded_compressed_broken_past_trial"),),
     ),
     Mutation(
-        "a stream with bytes glued behind it refused", GUNZIP, " || outcome.lastBlockEnded;", ";",
+        "a stream that unpacks to its end refused", GUNZIP, "return trial.finish().state !== 'damaged';",
+        "return trial.finish().state === 'too_large';", (sample("database_encoded_compressed_default"), sample("database_encoded_compressed_stored_block")),
+    ),
+    Mutation(
+        "a whole stream with nothing behind it refused", GUNZIP, "return trial.finish().state !== 'damaged';",
+        "return trial.finish().state === 'truncated';", (sample("database_encoded_compressed_short"),),
+    ),
+    Mutation(
+        "zlib's checksum not compared", GUNZIP, "    if (adler !== memberChecksum) {\n", "    if (false) {\n",
+        (sample("database_compressed_bad_checksums"),),
+    ),
+    Mutation(
+        "the bytes behind a right checksum read", GUNZIP, "    members += 1;\n    stopWith('ended');\n", "    members += 1;\n    state = HEADER;\n",
         (sample("database_encoded_compressed_with_tail"),),
     ),
     Mutation(
-        "any block's end taken for the last one's", GUNZIP, "lastBlockEnded ||= isFinalBlock;", "lastBlockEnded = true;",
-        (sample("database_compressed_lookalikes"),),
+        "zlib's checksum read least significant byte first", GUNZIP,
+        "((first << 24) | (second << 16) | (third << 8) | fourth) >>> 0",
+        "((fourth << 24) | (third << 16) | (second << 8) | first) >>> 0", (sample("database_encoded_compressed_short"),),
+    ),
+    Mutation("zlib's checksum started at 0", GUNZIP, "  memberChecksum: 1,\n", "  memberChecksum: 0,\n", (sample("database_encoded_compressed_short"),)),
+    Mutation(
+        "zlib's checksum taken as gzip's", GUNZIP, "checksumOf = trailer === ADLER ? adler32 : crc32;", "checksumOf = crc32;",
+        (sample("database_encoded_compressed_short"),),
+    ),
+    Mutation(
+        "a zlib stream given gzip's trailer", GUNZIP, "  trailer: ADLER,\n", "  trailer: TRAILER,\n",
+        (sample("database_encoded_compressed_with_tail"),),
+    ),
+    Mutation(
+        "any block's end taken for the last one's", GUNZIP, "state = isFinalBlock ? trailer : BLOCK;", "state = trailer;",
+        (sample("database_encoded_compressed_flushed"),),
+    ),
+    Mutation(
+        "zlib not looked for behind a run's first line breaks", DATABASE,
+        "    if (run.afterBreaks >= 0) noteEncodedFile(reading, at, readRun(text, run.afterBreaks, reachEnd));\n", "",
+        (sample("database_encoded_compressed_in_mail"),),
     ),
     Mutation(
         "a trial's matches reach back before its start", GUNZIP, "  window: new Uint8Array(0),\n", "  window: new Uint8Array(WINDOW_BYTES),\n",
@@ -213,12 +250,25 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
         (sample("database_compressed_budget_spent"), "test_database.py::test_dump_baits_cost_about_what_their_size_costs"),
     ),
     Mutation(
-        "zlib trials not counted", DATABASE, "    reading.found.zlibTrials = Math.min(reading.found.zlibTrials + 1, ZLIB_TRIAL_BUDGET);\n", "",
+        "zlib trials not counted", DATABASE, "    budget.spent = Math.min(budget.spent + 1, ZLIB_TRIAL_BUDGET);\n", "",
         (sample("database_compressed_budget_spent"),),
     ),
     Mutation("the trial budget one too large", DATABASE, "const ZLIB_TRIAL_BUDGET = 1024;", "const ZLIB_TRIAL_BUDGET = 1025;", (sample("database_compressed_budget_spent"),)),
     Mutation(
-        "the whole head unpacked", DATABASE, "ZLIB_HEADER_BYTES + TRIAL_INPUT_BYTES)", "decoded.length)",
+        "the trial budget one too small", DATABASE, "const ZLIB_TRIAL_BUDGET = 1024;", "const ZLIB_TRIAL_BUDGET = 1023;",
+        (sample("database_encoded_compressed_budget_left"),),
+    ),
+    Mutation(
+        "a trial budget for each dump", DATABASE, "    const reading = createDumpReader(zlibTrials);\n", "    const reading = createDumpReader();\n",
+        (sample("database_compressed_budget_shared"), "test_database.py::test_many_dumps_share_one_zlib_trial_budget"),
+    ),
+    Mutation(
+        "the spent budget's trials not named", DATABASE,
+        "return { rule: ZLIB_UNCHECKED_RULE, trials: ZLIB_TRIAL_BUDGET };", "return { rule: ZLIB_UNCHECKED_RULE, trials: 0 };",
+        ("test_database.py::test_a_spent_zlib_budget_names_the_trials_it_took",),
+    ),
+    Mutation(
+        "the whole head unpacked", DATABASE, "ZLIB_HEADER_BYTES + TRIAL_INPUT_BYTES + ADLER_BYTES)", "decoded.length)",
         ("test_database.py::test_dump_baits_cost_about_what_their_size_costs",),
     ),
     Mutation("escaped r not a line break", DATABASE, "code === 0x6e || code === 0x72", "code === 0x6e", (sample("database_encoded_program_in_lines"),)),
@@ -1207,7 +1257,7 @@ PACKED_DUMP_MUTATIONS: list[Mutation] = [
         "gzip members after the first not read", GUNZIP, "    members += 1;\n    state = HEADER;", "    members += 1;\n    fail('damaged');",
         (sample("database_packed_in_members"), unpacked("four members")),
     ),
-    Mutation("gzip checksum not compared", GUNZIP, "if (crc !== memberCrc || size", "if (size", (unpacked("wrong checksum"),)),
+    Mutation("gzip checksum not compared", GUNZIP, "if (crc !== memberChecksum || size", "if (size", (unpacked("wrong checksum"),)),
     Mutation("overlapping match copied at once", GUNZIP, "if (distance >= matchLength) {", "if (true) {", (unpacked("rows, default, level 6"),)),
     Mutation(
         "match may reach the member before", GUNZIP, "if (distance > written - memberStart) {", "if (distance > written) {",

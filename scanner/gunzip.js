@@ -103,6 +103,8 @@ const BLOCK = 'block';
 const STORED = 'stored';
 const CODES = 'codes';
 const TRAILER = 'trailer';
+// zlib's trailer (RFC 1950): the Adler-32 of the output, most significant byte first.
+const ADLER = 'adler';
 const PADDING = 'padding';
 const OVER = 'over';
 
@@ -116,43 +118,64 @@ const FAILED = 4;
 // the last 32 KB of output: a point taken there restarts the unpacking in the middle of a file.
 const RESUMABLE_STATES = new Set([HEADER, BLOCK, STORED, CODES]);
 
-// A point at the first block of a bare deflate stream with nothing before it: `from` this point
-// reads zlib's data behind its two header bytes. Such a stream ends in zlib's 4-byte checksum, not
-// gzip's 8-byte trailer, so whatever follows its last block is read as a gzip trailer and fails.
-const DEFLATE_STREAM_START = Object.freeze({
+// A point at the first block of a zlib stream, right behind its two header bytes. The stream
+// ends in an Adler-32 of its output, which starts at 1, instead of gzip's 8-byte trailer.
+const ZLIB_STREAM_START = Object.freeze({
   inputOffset: 0,
   outputOffset: 0,
   state: BLOCK,
+  trailer: ADLER,
   bitBuffer: 0,
   bitCount: 0,
   window: new Uint8Array(0),
   codeLengths: null,
   isFinalBlock: false,
   storedLeft: 0,
-  memberCrc: 0,
+  memberChecksum: 1,
   memberBytes: 0,
   members: 0,
 });
 
-// Whether `deflateBytes`, the start of a bare deflate stream, unpacks without breaking as far as
-// it reaches (or up to `limitBytes` out). A stream whose last block ends inside them counts as
-// unpacked whatever follows it: PHP's gzuncompress reads such a string with bytes glued behind it
-// (second review 2026-11-25, M1). How many trials a dump gets is the caller's to bound
-// (database.js ZLIB_TRIAL_BUDGET): each one takes a fresh window.
-export const unpacksAsDeflate = (deflateBytes, limitBytes) => {
-  const trial = createGunzip({ onBytes: ignoreBytes, limitBytes, from: DEFLATE_STREAM_START });
-  trial.push(deflateBytes);
-  const outcome = trial.finish();
-  return outcome.state !== 'damaged' || outcome.lastBlockEnded;
+// Whether `streamBytes`, what follows the two header bytes of a zlib stream or only its start,
+// unpacks without breaking as far as it reaches. The stream may end inside them: then its checksum
+// must be right, and whatever follows the checksum is not read. PHP's gzuncompress reads a string
+// the same way: it refuses a wrong or missing checksum and ignores bytes glued behind a right one.
+// How many trials a copy gets is the caller's to bound (database.js ZLIB_TRIAL_BUDGET). No limit on
+// the output is needed: every 2 bits of input give at most a 258-byte match, so a trial of a few
+// dozen bytes comes out under a hundred KB.
+export const unpacksAsZlib = (streamBytes) => {
+  const trial = createGunzip({ onBytes: ignoreBytes, limitBytes: Infinity, from: ZLIB_STREAM_START });
+  trial.push(streamBytes);
+  return trial.finish().state !== 'damaged';
 };
 
 const ignoreBytes = () => {};
 
+const ADLER_MODULUS = 65521;
+// zlib's NMAX: the most bytes whose sums stay exact before they are reduced.
+const ADLER_RUN = 5552;
+
+const adler32 = (bytes, previous) => {
+  let low = previous & 0xffff;
+  let high = previous >>> 16;
+  for (let start = 0; start < bytes.length; start += ADLER_RUN) {
+    const end = Math.min(bytes.length, start + ADLER_RUN);
+    for (let index = start; index < end; index += 1) {
+      low += bytes[index];
+      high += low;
+    }
+    low %= ADLER_MODULUS;
+    high %= ADLER_MODULUS;
+  }
+  return ((high << 16) | low) >>> 0;
+};
+
 // `onBytes(view)` gets the unpacked bytes in order and must not keep the view: the buffer
 // behind it is written again. Unpacking stops once more than `limitBytes` came out.
-// finish() returns { state, members, bytes, lastBlockEnded }, state one of:
+// finish() returns { state, members, bytes }, state one of:
 //   ended     - every member was whole and its checksum right (zero bytes after a member are
-//               allowed, and a member after them is read, the way Python's gzip reads it)
+//               allowed, and a member after them is read, the way Python's gzip reads it); for a
+//               zlib stream, its checksum was right
 //   truncated - the data stops inside a member, or there was none
 //   damaged   - not gzip, a broken code, a wrong checksum or size, other bytes after a member
 //   too_large - the limit was reached; what came out until then was handed over
@@ -172,7 +195,11 @@ export const createGunzip = ({ onBytes, limitBytes, onPoint = null, pointEvery =
   let bitBuffer = 0;
   let bitCount = 0;
   let state = HEADER;
-  let failure = '';
+  // The state a member's last block leads to, and the checksum that state compares.
+  let trailer = TRAILER;
+  let checksumOf = crc32;
+  // Why the unpacking is OVER: a failure, or 'ended' for a zlib stream with its checksum right.
+  let stopReason = '';
   let out = 0;
   let emittedAt = 0;
   let emittedBytes = 0;
@@ -180,12 +207,10 @@ export const createGunzip = ({ onBytes, limitBytes, onPoint = null, pointEvery =
   // The member being read: its checksum so far, its size, where its output starts in the window
   // (0 once older bytes than the window holds are its own).
   let checkedAt = 0;
-  let memberCrc = 0;
+  let memberChecksum = 0;
   let memberBytes = 0;
   let memberStart = 0;
   let isFinalBlock = false;
-  // Whether a member's last block ended at least once, whatever the trailer behind it held.
-  let lastBlockEnded = false;
   let storedLeft = 0;
   let literals = FIXED_LITERALS;
   let distances = FIXED_DISTANCES;
@@ -194,14 +219,14 @@ export const createGunzip = ({ onBytes, limitBytes, onPoint = null, pointEvery =
   let codeLengths = null;
   let lastPointAt = 0;
 
-  const fail = (reason) => {
-    failure = reason;
+  const stopWith = (reason) => {
+    stopReason = reason;
     state = OVER;
   };
+  const fail = stopWith;
 
   const endBlock = () => {
-    lastBlockEnded ||= isFinalBlock;
-    state = isFinalBlock ? TRAILER : BLOCK;
+    state = isFinalBlock ? trailer : BLOCK;
   };
 
   const emit = () => {
@@ -215,7 +240,7 @@ export const createGunzip = ({ onBytes, limitBytes, onPoint = null, pointEvery =
 
   const checkMember = () => {
     const fresh = window.subarray(checkedAt, out);
-    memberCrc = crc32(fresh, memberCrc);
+    memberChecksum = checksumOf(fresh, memberChecksum);
     memberBytes += fresh.length;
     checkedAt = out;
   };
@@ -301,7 +326,7 @@ export const createGunzip = ({ onBytes, limitBytes, onPoint = null, pointEvery =
       return true;
     }
     at = end;
-    memberCrc = 0;
+    memberChecksum = 0;
     memberBytes = 0;
     checkedAt = out;
     memberStart = out;
@@ -590,7 +615,7 @@ export const createGunzip = ({ onBytes, limitBytes, onPoint = null, pointEvery =
     checkMember();
     const crc = (parts[0] | (parts[1] << 16)) >>> 0;
     const size = (parts[2] | (parts[3] << 16)) >>> 0;
-    if (crc !== memberCrc || size !== memberBytes % 2 ** 32) {
+    if (crc !== memberChecksum || size !== memberBytes % 2 ** 32) {
       fail('damaged');
       return true;
     }
@@ -599,8 +624,32 @@ export const createGunzip = ({ onBytes, limitBytes, onPoint = null, pointEvery =
     return true;
   };
 
+  // A right checksum ends the stream; the bytes behind it are not read.
+  const readAdler = () => {
+    const saved = [at, bitBuffer, bitCount];
+    dropToByte();
+    const checksumBytes = [take(8), take(8), take(8), take(8)];
+    if (checksumBytes.some((bits) => bits < 0)) return restore(saved);
+    checkMember();
+    const [first, second, third, fourth] = checksumBytes;
+    const adler = ((first << 24) | (second << 16) | (third << 8) | fourth) >>> 0;
+    if (adler !== memberChecksum) {
+      fail('damaged');
+      return true;
+    }
+    members += 1;
+    stopWith('ended');
+    return true;
+  };
+
   const STEPS = {
-    [HEADER]: readHeader, [BLOCK]: readBlockHeader, [STORED]: copyStored, [CODES]: readCodes, [TRAILER]: readTrailer, [PADDING]: skipPadding,
+    [HEADER]: readHeader,
+    [BLOCK]: readBlockHeader,
+    [STORED]: copyStored,
+    [CODES]: readCodes,
+    [TRAILER]: readTrailer,
+    [ADLER]: readAdler,
+    [PADDING]: skipPadding,
   };
 
   const producedBytes = () => emittedBytes + (out - emittedAt);
@@ -613,13 +662,14 @@ export const createGunzip = ({ onBytes, limitBytes, onPoint = null, pointEvery =
       inputOffset: inputStart + at,
       outputOffset: lastPointAt,
       state,
+      trailer,
       bitBuffer,
       bitCount,
       window: kept,
       codeLengths,
       isFinalBlock,
       storedLeft,
-      memberCrc,
+      memberChecksum,
       memberBytes,
       members,
     });
@@ -634,7 +684,8 @@ export const createGunzip = ({ onBytes, limitBytes, onPoint = null, pointEvery =
     inputStart = point.inputOffset;
     emittedBytes = point.outputOffset;
     lastPointAt = point.outputOffset;
-    ({ state, bitBuffer, bitCount, codeLengths, isFinalBlock, storedLeft, memberCrc, memberBytes, members } = point);
+    ({ state, trailer, bitBuffer, bitCount, codeLengths, isFinalBlock, storedLeft, memberChecksum, memberBytes, members } = point);
+    checksumOf = trailer === ADLER ? adler32 : crc32;
     // The point was taken from tables that were built from these lengths, so they build again.
     literals = codeLengths === null ? FIXED_LITERALS : buildTable(codeLengths.lengths.subarray(0, codeLengths.literalCount));
     distances = codeLengths === null ? FIXED_DISTANCES : buildTable(codeLengths.lengths.subarray(codeLengths.literalCount));
@@ -666,10 +717,10 @@ export const createGunzip = ({ onBytes, limitBytes, onPoint = null, pointEvery =
     },
     finish() {
       if (state !== OVER) run();
-      if (state === OVER) return { state: failure, members, bytes: emittedBytes, lastBlockEnded };
+      if (state === OVER) return { state: stopReason, members, bytes: emittedBytes };
       emit();
       const isWhole = (state === HEADER && at === input.length && members > 0) || state === PADDING;
-      return { state: isWhole ? 'ended' : 'truncated', members, bytes: emittedBytes, lastBlockEnded };
+      return { state: isWhole ? 'ended' : 'truncated', members, bytes: emittedBytes };
     },
   };
 };

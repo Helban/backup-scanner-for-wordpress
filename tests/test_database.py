@@ -1,11 +1,13 @@
 """The database dump is read as a stream, in pieces of whatever size the browser hands over. A
 match cut in two by that must still be found, and found once."""
 import base64
+import time
 
 from samples import (
     DUMP_ENCODED_ARCHIVE, DUMP_ENCODED_CODE, DUMP_ENCODED_PROGRAM, DUMP_ENCODED_PROGRAM_IN_JSON, DUMP_EVAL, DUMP_ROWS,
-    ROW_PHP_TEXT, ROW_PROGRAM_TEXT, SAMPLES_BY_NAME, gzip_members, in_lines, site_with_database,
+    ROW_PHP_TEXT, ROW_PROGRAM_TEXT, SAMPLES_BY_NAME, ZLIB_BUDGET, gzip_members, in_lines, site_with_database,
 )
+from zipcraft import Member, craft_zip
 
 DATABASE = "scanner/database.js"
 SMALL_UNPACK_LIMIT = {DATABASE: ("const UNPACKED_LIMIT_BYTES = 4 * 1024 ** 3;", "const UNPACKED_LIMIT_BYTES = 1024;")}
@@ -38,15 +40,14 @@ TIME_THE_READER = """async ({ rows, bytes }) => {
   return milliseconds;
 }"""
 SLOW_BAITS = ["TVqQ" + "A" * 28 + " ", "\\" * 9 + "n"]
-# Every run of it starts like zlib (eJ is 78 9c), so each could cost a trial unpacking; the first
-# one is named, and the dump gets no more trials. It stays out of the growth test: a reader that
-# reads its text again for every piece (a mutation of that test) took minutes on its trials
-# before the small dump was done, when every run got a trial (2026-11-25).
+# Every run of it starts like zlib (eJ is 78 9c), so each could cost a trial unpacking. It stays
+# out of the growth test: a reader that reads its text again for every piece (a mutation of that
+# test) took minutes on its trials before the small dump was done, when every run got a trial.
 ZLIB_BAIT = "eJ" + "z" * 30 + " "
-# The second review's costliest shapes: a dynamic block of 2-bit matches (each run unpacks to KB),
-# and a header asking for 15-bit tables followed by a broken block (each run costs two tables and
-# never gives a finding). Without the stop after the first finding and the trial budget they cost
-# 80 and 143 times plain rows in Node (2026-11-25).
+# The costliest shapes found: a dynamic block of 2-bit matches (each run unpacks to KB), and a
+# header asking for 15-bit tables followed by a broken block (each run costs two tables and never
+# gives a finding). Without the stop after the first finding and the trial budget they cost 80 and
+# 143 times plain rows in Node.
 # The long one asks for wide tables block after block and breaks after the first 64 bytes: it is
 # cheap only while the trial stops there.
 ZLIB_LONG_BAIT = (
@@ -179,6 +180,38 @@ def test_a_file_kept_as_base64_is_named_with_its_table(scan):
         ("db.encoded_code", {"table": "wp_postmeta"}),
         ("db.encoded_program", {"what": "windows_program", "table": "wp_options"}),
     ]
+
+
+def test_a_spent_zlib_budget_names_the_trials_it_took(scan):
+    found = scan(SAMPLES_BY_NAME["database_compressed_budget_spent"].build())["findings"]
+    assert [(entry["rule"], entry["params"]) for entry in found] == [
+        ("db.compressed_not_checked", {"trials": ZLIB_BUDGET, "table": "wp_options"}),
+    ]
+
+
+# A copy can hold any number of dumps: each one full of runs that cost a trial must not get a
+# budget of its own. Plain rows of the same size are the yardstick.
+MANY_DUMPS = 100
+COSTLY_ZLIB_ROW = b"INSERT INTO `wp_options` VALUES (62,'bait','eJwE4IEAAAAAAID8XwMAMAAAAAAAAAAA','no');\n"
+PLAIN_ZLIB_ROW = b"INSERT INTO `wp_options` VALUES (62,'bait','plain text of the same length here','no');\n"
+ROWS_PER_DUMP = 1100
+# Measured in Chromium: plain 0.34 s, the costly copy 0.49 s with one budget and 3.5 s with a
+# budget for each dump.
+MANY_DUMPS_SLOWDOWN_LIMIT = 3
+MANY_DUMPS_SLACK_S = 0.5
+
+
+def copy_of_many_dumps(row: bytes) -> bytes:
+    return craft_zip([Member(f"dumps/part-{number:03d}.sql", row * ROWS_PER_DUMP) for number in range(MANY_DUMPS)])
+
+
+def test_many_dumps_share_one_zlib_trial_budget(scan):
+    timings = {}
+    for label, row in (("plain", PLAIN_ZLIB_ROW), ("costly", COSTLY_ZLIB_ROW)):
+        started = time.perf_counter()
+        scan(copy_of_many_dumps(row), online=False)
+        timings[label] = time.perf_counter() - started
+    assert timings["costly"] < timings["plain"] * MANY_DUMPS_SLOWDOWN_LIMIT + MANY_DUMPS_SLACK_S, timings
 
 
 def test_a_row_outside_an_insert_names_no_table(scan):

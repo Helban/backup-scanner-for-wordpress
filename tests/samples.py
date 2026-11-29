@@ -868,7 +868,11 @@ def deflate_bits(bits: list[int]) -> bytes:
 # Two more near misses that only the trial refuses. A last fixed-code block that opens with a match
 # one byte back, before any byte came out (header 1, 01; length code 257 as 0000001; distance code
 # 0 as 00000; end of block), and an open stored block of one byte followed by a reserved block type.
-ZLIB_MATCH_FIRST = deflate_bits([1, 1, 0] + [0, 0, 0, 0, 0, 0, 1] + [0] * 5 + [0] * 7) + ZLIB_PADDING
+# The match is followed by the checksum of the three zeros an inflater would write if it let the
+# match reach before the stream's start, so only the reach check refuses it.
+ZLIB_MATCH_FIRST = (
+    deflate_bits([1, 1, 0] + [0, 0, 0, 0, 0, 0, 1] + [0] * 5 + [0] * 7) + zlib.adler32(bytes(3)).to_bytes(4, "big") + ZLIB_PADDING
+)
 ZLIB_OPEN_BLOCK = bytes([0x00, 0x01, 0x00, 0xFE, 0xFF]) + b"A" + bytes([0x07]) + ZLIB_PADDING
 DUMP_COMPRESSED_LOOKALIKES = (
     b"INSERT INTO `wp_options` VALUES (57,'sample_other_level','" + base64.b64encode(b"\x78\x20" + ZLIB_BODY) + b"','no');\n"
@@ -879,14 +883,59 @@ DUMP_COMPRESSED_LOOKALIKES = (
 )
 # A short stream with bytes glued behind it: PHP's gzuncompress still reads it.
 ZLIB_WITH_TAIL = zlib.compress(b"<?php // inert sample ?>", 6) + b"AAAAAAAAAAAAAAAA"
-# Runs that start like zlib and never unpack (a dynamic header asking for 15-bit tables, then a
-# broken block, from the second review), as many as the trial budget, then a real stream that the
-# scanner no longer tries.
-ZLIB_BUDGET = 1024
-DUMP_ZLIB_BUDGET_SPENT = (
-    b"INSERT INTO `wp_options` VALUES (62,'bait','eJwE4IEAAAAAAID8XwMAMAAAAAAAAAAA','no');\n" * ZLIB_BUDGET
-    + dump_kept_as_base64(zlib.compress(ZLIB_WORDS, 6))
+# A whole stream of 38 bytes and nothing behind it: its checksum ends the row.
+ZLIB_SHORT = zlib.compress(b"<?php // a short inert sample ?>", 9)
+# PHP's gzuncompress refuses a stream whose checksum is wrong, or missing with other bytes behind.
+def with_wrong_checksum(stream: bytes) -> bytes:
+    return stream[:-1] + bytes([stream[-1] ^ 1])
+
+
+ZLIB_NO_CHECKSUM = ZLIB_SHORT[:-4] + b"AAAAAAAAAAAAAAAA"
+# Level 0 stores these 56 bytes in one block of 61 with its header, so the checksum lies across the
+# end of the 64 bytes a trial reads.
+ZLIB_CHECKSUM_PAST_TRIAL = zlib.compress(b"plain words kept in a stored block, nothing else here ok", 0)
+DUMP_COMPRESSED_BAD_CHECKSUMS = (
+    b"INSERT INTO `wp_options` VALUES (63,'sample_wrong_checksum','" + base64.b64encode(with_wrong_checksum(ZLIB_SHORT)) + b"','no');\n"
+    + b"INSERT INTO `wp_options` VALUES (64,'sample_no_checksum','" + base64.b64encode(ZLIB_NO_CHECKSUM) + b"','no');\n"
+    + b"INSERT INTO `wp_options` VALUES (65,'sample_late_checksum','"
+    + base64.b64encode(with_wrong_checksum(ZLIB_CHECKSUM_PAST_TRIAL)) + b"','no');\n"
 )
+# A stream flushed in the middle (zlib's Z_SYNC_FLUSH, an empty stored block that is not the last),
+# so the first block's end is no end of the stream.
+_FLUSHING = zlib.compressobj(6)
+ZLIB_FLUSHED = (
+    _FLUSHING.compress(b"first part of the text ") + _FLUSHING.flush(zlib.Z_SYNC_FLUSH)
+    + _FLUSHING.compress(b"second part of the text") + _FLUSHING.flush()
+)
+
+
+def huffman_bits(code: int, length: int) -> list[int]:
+    """A Huffman code in deflate's order: its most significant bit first."""
+    return [(code >> shift) & 1 for shift in range(length - 1, -1, -1)]
+
+
+# A fixed-code block that is not the last, `letters` times the letter A (code 0x30 + 0x41 in 8
+# bits), then symbol 286, which the fixed code holds but deflate never uses, so an inflater stops
+# there. The break lies at byte `letters` of the stream: inside the trial or past it.
+def fixed_letters_then_broken(letters: int) -> bytes:
+    bits = [0, 1, 0] + huffman_bits(0x30 + ord("A"), 8) * letters + huffman_bits(0xC0 + 6, 8)
+    return b"\x78\x9c" + deflate_bits(bits) + ZLIB_PADDING
+
+
+ZLIB_BROKEN_IN_TRIAL = fixed_letters_then_broken(30)
+ZLIB_BROKEN_PAST_TRIAL = fixed_letters_then_broken(90)
+# A mail kept in a row: a header line, a blank line, then the stream as base64. Only the head
+# behind the breaks decodes in step.
+DUMP_COMPRESSED_IN_MAIL = (
+    b"INSERT INTO `wp_options` VALUES (65,'sample_mail','attachment\\r\\n\\r\\n"
+    + base64.b64encode(zlib.compress(ZLIB_WORDS, 6)) + b"','no');\n"
+)
+# Runs that start like zlib and never unpack (a dynamic header asking for 15-bit tables, then a
+# broken block), as many as the trial budget, then a real stream that the scanner no longer tries.
+ZLIB_BUDGET = 1024
+ZLIB_BAIT_ROW = b"INSERT INTO `wp_options` VALUES (62,'bait','eJwE4IEAAAAAAID8XwMAMAAAAAAAAAAA','no');\n"
+DUMP_ZLIB_BUDGET_SPENT = ZLIB_BAIT_ROW * ZLIB_BUDGET + dump_kept_as_base64(zlib.compress(ZLIB_WORDS, 6))
+DUMP_ZLIB_BUDGET_LEFT = ZLIB_BAIT_ROW * (ZLIB_BUDGET - 1) + dump_kept_as_base64(zlib.compress(ZLIB_WORDS, 6))
 # chunk_split with "\r\n", which mysqldump writes as \r\n, after a break of its own at the start.
 DUMP_ENCODED_PROGRAM_IN_LINES = (
     b"INSERT INTO `wp_options` VALUES (43,'sample_mail','\\r\\n" + in_lines(ROW_PROGRAM_TEXT, b"\\r\\n") + b"','no');\n"
@@ -2892,6 +2941,43 @@ SAMPLES: list[Sample] = [
         "database_compressed_budget_spent",
         site_with_database(DUMP_ZLIB_BUDGET_SPENT),
         frozenset({unchecked("db.compressed_not_checked", "database.sql")}),
+    ),
+    # One trial short of the budget, the real stream is still tried.
+    Sample(
+        "database_encoded_compressed_budget_left",
+        site_with_database(DUMP_ZLIB_BUDGET_LEFT),
+        frozenset({amber("db.encoded_compressed", "database.sql")}),
+    ),
+    # The budget is the copy's: the first dump spends all of it, and the real stream in the second
+    # dump is not tried. Only the second met a candidate it could not try.
+    Sample(
+        "database_compressed_budget_shared",
+        site_with_database(ZLIB_BAIT_ROW * ZLIB_BUDGET, Member("second.sql", dump_kept_as_base64(zlib.compress(ZLIB_WORDS, 6)))),
+        frozenset({unchecked("db.compressed_not_checked", "second.sql")}),
+    ),
+    Sample(
+        "database_encoded_compressed_short",
+        site_with_database(dump_kept_as_base64(ZLIB_SHORT)),
+        frozenset({amber("db.encoded_compressed", "database.sql")}),
+    ),
+    Sample("database_compressed_bad_checksums", site_with_database(DUMP_COMPRESSED_BAD_CHECKSUMS), frozenset()),
+    Sample(
+        "database_encoded_compressed_flushed",
+        site_with_database(dump_kept_as_base64(ZLIB_FLUSHED)),
+        frozenset({amber("db.encoded_compressed", "database.sql")}),
+    ),
+    Sample("database_compressed_broken_in_trial", site_with_database(dump_kept_as_base64(ZLIB_BROKEN_IN_TRIAL)), frozenset()),
+    # The trial reads 64 bytes: a stream that breaks only after them is named. A limit, kept so
+    # that a dump built against the trial stays cheap.
+    Sample(
+        "database_encoded_compressed_broken_past_trial",
+        site_with_database(dump_kept_as_base64(ZLIB_BROKEN_PAST_TRIAL)),
+        frozenset({amber("db.encoded_compressed", "database.sql")}),
+    ),
+    Sample(
+        "database_encoded_compressed_in_mail",
+        site_with_database(DUMP_COMPRESSED_IN_MAIL),
+        frozenset({amber("db.encoded_compressed", "database.sql")}),
     ),
     # gzcompress at level 0 stores the PHP as it is: named as the code it plainly is.
     Sample(

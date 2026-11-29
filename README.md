@@ -81,8 +81,9 @@ and fails if the marker shows up in any request
   as a program, a file prepended to every request, server-side includes switched on, redirects
   to other hosts. ([details](docs/rules.md#server-settings))
 - The database dump: `eval` of `base64_decode`, a program, PHP, an archive or zlib data (what
-  PHP's `gzcompress` writes) kept in a row as base64 text, PHP kept by snippet plugins, scripts loaded from other hosts, text written for an
-  AI assistant that reads the copy. A `.sql` file is read as it is, a `.sql.gz` and
+  PHP's `gzcompress` writes) kept in a row as base64 text, PHP kept by snippet plugins, scripts
+  loaded from other hosts, text written for an AI assistant that reads the copy. A `.sql` file
+  is read as it is, a `.sql.gz` and
   UpdraftPlus's `-db.gz` are unpacked on the way, every gzip member of the latter and not only
   the first. A dump dropped on the page by itself gets the same checks, except whether its active
   plugins are in the copy, which needs the copy; the report says so.
@@ -133,11 +134,12 @@ ones.
   more has to be read in its folders.
 - Most of what a database can hide: administrator accounts added by hand, scheduled tasks, code
   kept in a row encrypted or packed with `gzdeflate` before its base64, or PHP without `<?php`.
-  zlib data is named after its first 64 bytes unpack, but what it holds is not read. A dump
-  built with more than 1,024 runs that look like zlib and do not unpack gets the rest of it
-  unchecked for zlib, and says so. A dump
-  packed any other way than gzip is not read: inside a zip (`.sql.zip`) it is only named, and
-  `.sql.bz2` or UpdraftPlus's encrypted `.gz.crypt` is not opened.
+  zlib data is named once its first 64 bytes unpack (and its checksum is right, when the stream
+  ends inside them), but what it holds is not read. One copy gets 1,024 trial unpackings, all
+  its dumps together; once runs that look like zlib and do not unpack have used them up, zlib
+  is no longer looked for, and each dump left unchecked that way says so. A dump packed any
+  other way than gzip is not read: inside a zip (`.sql.zip`) it is only named, and `.sql.bz2`
+  or UpdraftPlus's encrypted `.gz.crypt` is not opened.
 - Code WordPress loads by itself from folders that `wp-config.php` moves elsewhere
   (`WP_CONTENT_DIR`, Bedrock's `app/`). There it is judged as code that cannot be compared.
 - A mu-plugin that hands the work to another file. A file in its own subfolder is judged as

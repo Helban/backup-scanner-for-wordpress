@@ -519,8 +519,8 @@ const FINDING_TEXT = new Map([
     + 'więc zawartości nie sprawdził. Poszukaj kodu, który go odczytuje.'
   )],
   ['db.compressed_not_checked', (params) => (
-    `Ciągów base64, które zaczynają się jak dane zlib, a nie dają się rozpakować, jest za dużo (${formatCount(params.get('trials') ?? 0)}). `
-    + 'Skaner przestał je sprawdzać, więc w dalszej części zrzutu danych zlib nie szukał.'
+    `W tej kopii jest za dużo ciągów base64, które zaczynają się jak dane zlib, a nie dają się rozpakować (${formatCount(params.get('trials') ?? 0)}). `
+    + 'Skaner przestał je sprawdzać i od tego miejsca nie szukał danych zlib w tym zrzucie.'
   )],
   ['db.snippet_rows', () => 'W bazie są zapisane snippety kodu, które strona wykonuje jako PHP. Przeczytaj każdy, zanim uruchomisz kopię.'],
   ['db.snippet_plugin_active', (params) => {

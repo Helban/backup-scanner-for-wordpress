@@ -188,6 +188,11 @@ the site really uses:
 5. Dump the database again to `after.sql` and compare the two files. Transients and sessions
    change on their own; read every other row that appeared or changed, in `wp_users`,
    `wp_usermeta`, `wp_options` and `wp_posts` first (the prefix may be other than `wp_`).
+   Read the `cron` row of `wp_options` even when the change looks routine: WordPress keeps its
+   scheduled events there, and a hook that was not in it before the walk can fire later, after
+   anything you compare today. `wp cron event list --fields=hook,next_run_gmt` before and after
+   prints them readably; it loads the site's code, mu-plugins included, so run it only on that
+   machine.
 6. List the files of the site changed since the time you noted, by their change time, which
    `touch` cannot set back: `find <site folder> -type f -newerct '<time>'`. A file deleted in the
    meantime does not show here.

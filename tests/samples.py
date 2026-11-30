@@ -3402,6 +3402,38 @@ SAMPLES: list[Sample] = [
         frozenset({UNCLAIMED_IN_DUMP, unchecked("component.not_compared"), unchecked("component.not_compared", "wp-content/plugins/acme/")}),
     ),
     Sample(
+        "database_unclaimed_option_beside_a_plugin_file_in_windows_names",
+        lambda: craft_zip([
+            Member("database.sql", option_row(UNCLAIMED_NAME, letters(1500))),
+            Member("wp-content\\plugins\\acme\\acme.php", b"<?php\n/*\nPlugin Name: Acme\nVersion: 1.0\n*/\n"),
+        ]),
+        frozenset({UNCLAIMED_IN_DUMP, unchecked("scan.not_wordpress")}),
+    ),
+    Sample(
+        "database_unclaimed_option_beside_wp_admin_alone",
+        lambda: craft_zip([
+            Member("database.sql", option_row(UNCLAIMED_NAME, letters(1500))),
+            Member("wp-admin/index.php", b"<?php\nrequire_once __DIR__ . '/admin.php';\n"),
+        ]),
+        frozenset({UNCLAIMED_IN_DUMP, unchecked("scan.not_wordpress")}),
+    ),
+    Sample(
+        "database_unclaimed_option_beside_a_theme_file",
+        lambda: craft_zip([
+            Member("database.sql", option_row(UNCLAIMED_NAME, letters(1500))),
+            Member("wp-content/themes/acme/functions.php", b"<?php\nadd_theme_support('title-tag');\n"),
+        ]),
+        frozenset({UNCLAIMED_IN_DUMP, unchecked("component.not_compared")}),
+    ),
+    Sample(
+        "database_unclaimed_option_beside_a_mu_plugin_file",
+        lambda: craft_zip([
+            Member("database.sql", option_row(UNCLAIMED_NAME, letters(1500))),
+            Member("wp-content/mu-plugins/acme.php", b"<?php\nadd_filter('the_title', 'trim');\n"),
+        ]),
+        frozenset({UNCLAIMED_IN_DUMP, unchecked("component.not_compared")}),
+    ),
+    Sample(
         "database_unclaimed_option_beside_wordpress_alone",
         lambda: craft_zip([
             Member("database.sql", option_row(UNCLAIMED_NAME, letters(1500))),
@@ -3479,7 +3511,7 @@ SAMPLES: list[Sample] = [
         frozenset(),
     ),
     # Hex literals as dumpers write them: after a blank (phpMyAdmin, UpdraftPlus, BackWPup), behind
-    # _binary (HeidiSQL), in capitals (mariadb-dump --hex-blob), with 0X, as a row's first field.
+    # _binary (HeidiSQL), in capitals (mariadb-dump --hex-blob), as a row's first field.
     Sample(
         "database_unclaimed_option_hex_literal_after_a_blank",
         site_with_database(b"INSERT INTO `wp_options` VALUES (70, '" + UNCLAIMED_NAME + b"', 0x" + letters(1500).hex().encode() + b", 'no');\n"),
@@ -3492,12 +3524,69 @@ SAMPLES: list[Sample] = [
     ),
     Sample(
         "database_unclaimed_option_hex_literal_in_capitals",
-        site_with_database(b"INSERT INTO `wp_options` VALUES (70,'" + UNCLAIMED_NAME + b"',0X" + letters(1500).hex().upper().encode() + b",'no');\n"),
+        site_with_database(b"INSERT INTO `wp_options` VALUES (70,'" + UNCLAIMED_NAME + b"',0x" + letters(1500).hex().upper().encode() + b",'no');\n"),
         frozenset({UNCLAIMED_IN_DUMP}),
     ),
     Sample(
         "database_unclaimed_option_hex_literal_first",
         site_with_database(CREATE_REORDERED + b"INSERT INTO `wp_options` VALUES (0x" + letters(1500).hex().encode() + b",70,'" + UNCLAIMED_NAME + b"');\n"),
+        frozenset({UNCLAIMED_IN_DUMP}),
+    ),
+    # More hex spellings servers load: after a tab (Adminer), behind _BINARY, after two blanks; a
+    # string behind _binary; an option name written as hex, found in a file as the dump's own bytes.
+    Sample(
+        "database_unclaimed_option_hex_literal_after_a_tab",
+        site_with_database(b"INSERT INTO `wp_options` VALUES (70,\t'" + UNCLAIMED_NAME + b"',\t0x" + letters(1500).hex().encode() + b",\t'no');\n"),
+        frozenset({UNCLAIMED_IN_DUMP}),
+    ),
+    Sample(
+        "database_unclaimed_option_hex_literal_behind_binary_in_capitals",
+        site_with_database(b"INSERT INTO `wp_options` VALUES (70,'" + UNCLAIMED_NAME + b"',_BINARY 0x" + letters(1500).hex().encode() + b",'no');\n"),
+        frozenset({UNCLAIMED_IN_DUMP}),
+    ),
+    Sample(
+        "database_unclaimed_option_hex_literal_after_two_blanks",
+        site_with_database(b"INSERT INTO `wp_options` VALUES (70,'" + UNCLAIMED_NAME + b"',  0x" + letters(1500).hex().encode() + b",'no');\n"),
+        frozenset({UNCLAIMED_IN_DUMP}),
+    ),
+    Sample(
+        "database_unclaimed_option_string_behind_binary",
+        site_with_database(b"INSERT INTO `wp_options` VALUES (70,'" + UNCLAIMED_NAME + b"',_binary'" + letters(1500) + b"','no');\n"),
+        frozenset({UNCLAIMED_IN_DUMP}),
+    ),
+    Sample(
+        "database_claimed_option_named_in_hex",
+        site_with_database(
+            b"INSERT INTO `wp_options` VALUES (70,0x" + NAME_OUTSIDE_ASCII.hex().encode() + b",0x" + letters(1500).hex().encode() + b",'no');\n",
+            Member(UPLOADS + "acme-notes.txt", b"Uses " + NAME_OUTSIDE_ASCII + b".\n"),
+        ),
+        frozenset(),
+    ),
+    # A line of blanks is an empty line however long it is, with a Windows line end too; statements
+    # in lower case are read.
+    Sample(
+        "database_unclaimed_option_after_a_long_line_of_blanks",
+        site_with_database(b"INSERT INTO `wp_options` VALUES\n" + b" " * 1100 + b"\n" + OPTION_TUPLE + b";\n"),
+        frozenset({UNCLAIMED_IN_DUMP}),
+    ),
+    Sample(
+        "database_unclaimed_option_after_a_long_line_of_blanks_windows",
+        site_with_database((b"INSERT INTO `wp_options` VALUES\n" + b" " * 1100 + b"\n" + OPTION_TUPLE + b";\n").replace(b"\n", b"\r\n")),
+        frozenset({UNCLAIMED_IN_DUMP}),
+    ),
+    Sample(
+        "database_unclaimed_option_replace_in_lower_case",
+        site_with_database(b"replace into `wp_options` values " + OPTION_TUPLE + b";\n"),
+        frozenset({UNCLAIMED_IN_DUMP}),
+    ),
+    Sample(
+        "database_unclaimed_option_create_table_in_lower_case",
+        site_with_database(CREATE_REORDERED.replace(b"CREATE TABLE", b"create table") + INSERT_REORDERED),
+        frozenset({UNCLAIMED_IN_DUMP}),
+    ),
+    Sample(
+        "database_unclaimed_option_drop_table_in_lower_case",
+        site_with_database(b"CREATE TABLE `wp_options` (\n  `x` int\n);\ndrop table if exists `wp_options`;\n" + CREATE_REORDERED + INSERT_REORDERED),
         frozenset({UNCLAIMED_IN_DUMP}),
     ),
     # VALUES on the next line in other spellings; a comment line between the INSERT and its VALUES

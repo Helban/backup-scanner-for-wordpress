@@ -43,7 +43,7 @@ const unclaimedSearch = (params) => {
   const unsearched = params.get('unsearched') ?? 0;
   const key = withNoun(params.get('key') ?? 0, 'character', 'characters');
   const its = options === 1 ? 'its name' : 'their names';
-  const tooMany = 'the dump holds more different starts of such names than the scanner looks up';
+  const tooMany = 'the dumps of this copy hold more different starts of such names than the scanner looks up';
   if (params.get('search') === 'time') {
     return {
       searched: `the scanner stopped looking for the first ${key} of ${its} in the copy's text files after ${formatCount(params.get('seconds') ?? 0)} s, before it found them`,
@@ -587,7 +587,7 @@ const FINDING_TEXT = new Map([
     const held = options === 1
       ? `An option in the database${example === '' ? '' : `, ${example},`} holds ${run}`
       : `${formatCount(options)} options in the database hold ${run} each${example === '' ? '' : ` (one of them: ${example})`}`;
-    return `${held}. The copy holds no code of a plugin, a theme or WordPress itself, so the scanner could not tell whether any code names ${options === 1 ? 'it' : 'them'}. Scan the backup of the site's files as well.`;
+    return `${held}. The copy holds no code of a plugin, a theme or WordPress itself where WordPress keeps it (wp-content, wp-includes, wp-admin), so the scanner could not tell whether any code names ${options === 1 ? 'it' : 'them'}. Scan the backup of the site's files as well.`;
   }],
   ['db.not_found', () => 'The copy holds no database dump (.sql, .sql.gz or UpdraftPlus\'s -db.gz), so the database was not checked.'],
   ['text.ai_instruction', (params) => (

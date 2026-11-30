@@ -55,32 +55,65 @@ const firstVisible = (text, at, end) => {
   while (first < end && (text[first] === ' ' || text[first] === '\t')) first += 1;
   return first;
 };
+// Blanks to the line's end, a Windows line end's carriage return counted with them.
+const isBlankToTheEnd = (text, at, end) => {
+  const first = firstVisible(text, at, end);
+  return first === end || (first === end - 1 && text[first] === '\r');
+};
 
-// The name keys a copy keeps for the lookup, shared by all its dumps: a copy of thousands of dumps
-// holds no more names than one dump.
-export const createKeyBudget = () => ({ left: CANDIDATES_LIMIT });
+// The name keys (unclaimed-options.js keyOf) a copy keeps for the lookup, shared by all its dumps,
+// each with the first name seen with it: a key one dump took costs nothing in the next, and a copy
+// of thousands of dumps holds no more names than one dump. indexOf() is -1 once the book is full.
+export const createKeyBook = () => {
+  const indexByKey = new Map();
+  const entries = [];
+  return {
+    indexOf(name) {
+      const key = keyOf(name);
+      const known = indexByKey.get(key);
+      if (known !== undefined) return known;
+      if (entries.length >= CANDIDATES_LIMIT) return -1;
+      indexByKey.set(key, entries.length);
+      entries.push({ key, example: name });
+      return entries.length - 1;
+    },
+    entry: (index) => entries[index],
+    get size() {
+      return entries.length;
+    },
+  };
+};
+
+// A dump's keys with their rows, from the book and the dump's rows per key: each key's first name
+// the copy saw, and how many of the dump's rows had it.
+export const candidatesOf = (book, rowsByIndex) => {
+  const held = [];
+  if (rowsByIndex === null) return held;
+  for (let index = 0; index < book.size; index += 1) {
+    if (rowsByIndex[index] > 0) held.push({ ...book.entry(index), rows: rowsByIndex[index] });
+  }
+  return held;
+};
 
 // feed(text) piece by piece, as latin1, then finish(). `candidates()` returns, for each name key
-// (unclaimed-options.js keyOf), the first name seen with it and how many rows had it; `beyond`
-// counts the rows whose key came after `keys` ran out.
-export const createOptionRowReader = (keys = createKeyBudget()) => {
-  const byKey = new Map();
+// of this dump, the first name the copy saw with it and how many of this dump's rows had it;
+// `beyond` counts the rows whose key found the copy's book full.
+export const createOptionRowReader = (book = createKeyBook()) => {
+  // Rows per key of the book; only a dump that holds such rows gets one.
+  let rowsByIndex = null;
   let beyond = 0;
   let head = '';
   let mode = 'head';
   const statement = { isOpen: false, isAwaitingValues: false, columns: null };
   const tables = createTableShapes();
   const row = createRowLexer((name) => {
-    const key = keyOf(name);
-    const known = byKey.get(key);
-    if (known !== undefined) {
-      known.rows += 1;
-    } else if (keys.left > 0) {
-      keys.left -= 1;
-      byKey.set(key, { example: name, rows: 1 });
-    } else {
+    const index = book.indexOf(name);
+    if (index < 0) {
       beyond += 1;
+      return;
     }
+    rowsByIndex ??= new Uint32Array(CANDIDATES_LIMIT);
+    rowsByIndex[index] += 1;
   });
 
   const openRows = (columns, rest) => {
@@ -102,9 +135,10 @@ export const createOptionRowReader = (keys = createKeyBudget()) => {
     // An empty line, the cheap way: a dump of nothing but line breaks costs one test a line.
     if (head.length === 0) return statement.isOpen ? 'comment' : 'skip';
     const first = firstVisible(head, 0, head.length);
-    // STATEMENT_HEAD blanks and nothing seen yet: whatever follows on the line is not looked at,
-    // the way quickMode() judges such a line when it comes whole.
-    if (first === STATEMENT_HEAD) return 'skip';
+    // STATEMENT_HEAD blanks and nothing seen yet: the rest of the line decides (endLine). Blank to
+    // its end, it is an empty line; anything else on it is not looked at, the way quickMode()
+    // judges such a line when it comes whole.
+    if (first === STATEMENT_HEAD) return 'blanks';
     // Inside an open statement a row or a comment is told by its first character, before the
     // longer tests below; a line of spaces counts as empty.
     if (statement.isOpen && MAY_GO_ON.has(head[first] ?? '\r')) {
@@ -135,6 +169,7 @@ export const createOptionRowReader = (keys = createKeyBudget()) => {
 
   const endLine = () => {
     if (mode === 'head') mode = decide();
+    if (mode === 'blanks') mode = statement.isOpen ? 'comment' : 'skip';
     if (mode !== 'comment') {
       statement.isOpen = mode === 'rows' && row.endsOpen();
       statement.isAwaitingValues = mode === 'awaiting';
@@ -152,7 +187,7 @@ export const createOptionRowReader = (keys = createKeyBudget()) => {
     if (tables.isReading() || statement.isAwaitingValues) return null;
     const first = firstVisible(text, at, end);
     if (first === end) {
-      if (end === text.length || first - at >= STATEMENT_HEAD) return null;
+      if (end === text.length) return null;
       return statement.isOpen ? 'comment' : 'skip';
     }
     if (statement.isOpen && MAY_GO_ON.has(text[first])) {
@@ -181,6 +216,7 @@ export const createOptionRowReader = (keys = createKeyBudget()) => {
           if (head.length >= STATEMENT_HEAD) mode = decide();
         } else {
           if (mode === 'rows') row.read(text.slice(at, end));
+          if (mode === 'blanks' && !isBlankToTheEnd(text, at, end)) mode = 'skip';
           at = end;
         }
         if (at === lineEnd) {
@@ -194,7 +230,11 @@ export const createOptionRowReader = (keys = createKeyBudget()) => {
     finish() {
       row.endRow();
     },
-    candidates: () => [...byKey].map(([key, { example, rows }]) => ({ key, example, rows })),
+    candidates: () => candidatesOf(book, rowsByIndex),
+    // The rows per key of the book; null for a dump that holds no such row.
+    get rowsByIndex() {
+      return rowsByIndex;
+    },
     get beyond() {
       return beyond;
     },

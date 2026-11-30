@@ -279,6 +279,17 @@ def test_the_name_limit_is_one_for_all_dumps_of_a_copy(scan_patched):
     assert found == [("old.sql", {"options": 1, "unsearched": 1, "example": "", "search": "done", **MEASURE})]
 
 
+def test_rows_sharing_a_key_are_each_counted(scan):
+    dump = option_row(UNCLAIMED_NAME, letters(1500)) + option_row(UNCLAIMED_NAME + b"_more", letters(1500))
+    assert [entry["options"] for entry in unclaimed_findings(scan(site_with_database(dump)()))] == [2]
+
+
+def test_a_name_one_dump_took_costs_nothing_in_the_next(scan_patched):
+    """Many backups of one database name the same options: they share the copy's one place."""
+    archive = site_with_database(option_row(CLAIMED_NAME, letters(1500)), Member("old.sql", option_row(CLAIMED_NAME, letters(1500))))()
+    assert unclaimed_findings(scan_patched(archive, ONE_CANDIDATE)) == []
+
+
 def test_a_copy_without_code_shows_the_name_as_written(scan):
     name = "zażółć_ustawienia"
     report = scan(craft_zip([Member("database.sql", option_row(name.encode(), letters(1500)))]))
@@ -424,12 +435,14 @@ OPTION_SHAPES = (
     + b"INSERT INTO `wp_options` VALUES (72, 'hex_name', 0x" + letters(1500).hex().encode() + b", 'no');\n"
     + b"INSERT INTO `wp_options` VALUES\n" + b" " * 1100 + b"x\n(73,'blank_name','" + letters(1500) + b"','no');\n"
     + b"INSERT INTO `wp_options` VALUES\n" + b" " * 40 + b"\n(74,'space_name','" + letters(1500) + b"','no');\n"
+    + b"INSERT INTO `wp_options` VALUES\n" + b" " * 1100 + b"\n(75,'longblank_name','" + letters(1500) + b"','no');\n"
 ).decode()
 OPTION_SHAPES_READ = {
     "candidates": [
         {"key": "sequel_n", "example": "sequel_name", "rows": 1},
         {"key": "hex_name", "example": "hex_name", "rows": 1},
         {"key": "space_na", "example": "space_name", "rows": 1},
+        {"key": "longblan", "example": "longblank_name", "rows": 1},
     ],
     "beyond": 0,
 }

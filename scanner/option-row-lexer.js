@@ -13,6 +13,9 @@ for (const letter of BASE64_LETTERS) IS_BASE64_LETTER[letter.charCodeAt(0)] = 1;
 // mysqldump's escapes inside a quoted value; any other escaped character stands for itself.
 const SQL_ESCAPES = new Map([['n', '\n'], ['r', '\r'], ['t', '\t'], ['0', '\0'], ['Z', '\x1a'], ['b', '\b']]);
 const HEX_DIGITS = '0123456789abcdef';
+// A byte as the dump and the copy's files are read: TextDecoder's "latin1" is windows-1252, whose
+// bytes 0x80 to 0x9F are not U+0080 to U+009F.
+const CHARACTER_OF_BYTE = Array.from(new TextDecoder('latin1').decode(Uint8Array.from({ length: 256 }, (_, byte) => byte)));
 const BINARY_INTRODUCER = '_binary';
 const isBlank = (character) => character === ' ' || character === '\t';
 
@@ -132,7 +135,7 @@ const createHexReader = (onByte) => {
     if (high < 0) {
       high = digit;
     } else {
-      onByte(String.fromCharCode(high * 16 + digit));
+      onByte(CHARACTER_OF_BYTE[high * 16 + digit]);
       high = -1;
     }
     return true;
@@ -163,7 +166,7 @@ const createHexReader = (onByte) => {
         introduced = 1;
         return true;
       }
-      const isNext = (state === 'start' && character === '0') || (state === 'zero' && (character === 'x' || character === 'X'));
+      const isNext = (state === 'start' && character === '0') || (state === 'zero' && character === 'x');
       state = isNext ? (state === 'start' ? 'zero' : 'digits') : 'none';
       return isNext;
     },

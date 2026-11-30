@@ -28,7 +28,7 @@ import { createGunzip, unpacksAsZlib } from './gunzip.js';
 import { bytesOf, decodeBase64, packedFileIn } from './php-rules.js';
 import { holdsPhpOpenTag } from './signatures.js';
 import { LONGEST_INSTRUCTION, findInstruction } from './text-rules.js';
-import { OPTION_RUN_LETTERS, createKeyBudget, createOptionRowReader } from './option-rows.js';
+import { OPTION_RUN_LETTERS, candidatesOf, createKeyBook, createOptionRowReader } from './option-rows.js';
 import { CLAIM_FILE_LIMIT_BYTES, CLAIM_SEARCH_TIME_MS, NAME_KEY_LENGTH, findUnclaimedKeys, holdsCode } from './unclaimed-options.js';
 import { asUtf8 } from './excerpt.js';
 
@@ -137,7 +137,7 @@ const GZIP_START = [0x1f, 0x8b];
 export const checkDatabases = async (container, dumps, presentPlugins) => {
   const siteHosts = new Set();
   const zlibTrials = createTrialBudget();
-  const optionKeys = createKeyBudget();
+  const optionKeys = createKeyBook();
   const encodedOptions = [];
   for (const entry of dumps) {
     const reading = createDumpReader(zlibTrials, optionKeys);
@@ -157,26 +157,26 @@ export const checkDatabases = async (container, dumps, presentPlugins) => {
     if (unpacking === 'too_large') container.reporter.report('db.unpacked_too_large', entry.name, { bytes: UNPACKED_LIMIT_BYTES });
     reportDump(container.reporter, { path: entry.name, found: reading.found }, presentPlugins);
     for (const host of reading.found.siteHosts) siteHosts.add(host);
-    encodedOptions.push({ path: entry.name, ...reading.found.encodedOptions });
+    encodedOptions.push({ path: entry.name, rowsByIndex: reading.found.optionRowsByIndex, beyond: reading.found.encodedOptions.beyond });
   }
-  await reportUnclaimedOptions(container, encodedOptions);
+  await reportUnclaimedOptions(container, encodedOptions, optionKeys);
   return siteHosts;
 };
 
-// `encodedOptions` holds, per dump, its candidate keys (option-rows.js) and the rows past the
-// copy's limit. Rows past the limit mean that some dump holds the limit's worth of keys.
-const reportUnclaimedOptions = async (container, encodedOptions) => {
-  const keys = [...new Set(encodedOptions.flatMap((dump) => dump.candidates.map((candidate) => candidate.key)))];
+// `encodedOptions` holds, per dump, its rows per key of `book` (option-rows.js) and the rows past
+// the copy's limit. Rows past the limit mean that the copy's dumps hold the limit's worth of keys.
+const reportUnclaimedOptions = async (container, encodedOptions, book) => {
+  const keys = Array.from({ length: book.size }, (_, index) => book.entry(index).key);
   if (keys.length === 0) return;
   // A copy with no code, a backup of the database alone, cannot tell whose an option is.
   if (!holdsCode(container.archive.entries)) {
-    reportOptionsNotCompared(container.reporter, encodedOptions);
+    reportOptionsNotCompared(container.reporter, encodedOptions, book);
     return;
   }
   const { unclaimed, isComplete } = await findUnclaimedKeys(container, keys);
   const unclaimedKeys = new Set(unclaimed);
-  for (const { path, candidates, beyond } of encodedOptions) {
-    const unclaimedHere = candidates.filter((candidate) => unclaimedKeys.has(candidate.key));
+  for (const { path, rowsByIndex, beyond } of encodedOptions) {
+    const unclaimedHere = candidatesOf(book, rowsByIndex).filter((candidate) => unclaimedKeys.has(candidate.key));
     const options = unclaimedHere.reduce((total, candidate) => total + candidate.rows, beyond);
     if (options === 0) continue;
     container.reporter.report('db.unclaimed_encoded_option', path, {
@@ -192,8 +192,9 @@ const reportUnclaimedOptions = async (container, encodedOptions) => {
   }
 };
 
-const reportOptionsNotCompared = (reporter, encodedOptions) => {
-  for (const { path, candidates, beyond } of encodedOptions) {
+const reportOptionsNotCompared = (reporter, encodedOptions, book) => {
+  for (const { path, rowsByIndex, beyond } of encodedOptions) {
+    const candidates = candidatesOf(book, rowsByIndex);
     const options = candidates.reduce((total, candidate) => total + candidate.rows, beyond);
     if (options === 0) continue;
     reporter.report('db.options_not_compared', path, {
@@ -274,9 +275,9 @@ const reportDump = (reporter, { path, found }, presentPlugins) => {
 
 // Takes the dump piece by piece (feed), then finish(); `found` holds the result. Exported for
 // the test that cuts one dump at every offset. A piece is read at once and never kept.
-// `zlibTrials` is the copy's budget of trial unpackings and `optionKeys` its budget of option
+// `zlibTrials` is the copy's budget of trial unpackings and `optionKeys` its book of option
 // names, each shared by all its dumps.
-export const createDumpReader = (zlibTrials = createTrialBudget(), optionKeys = createKeyBudget()) => {
+export const createDumpReader = (zlibTrials = createTrialBudget(), optionKeys = createKeyBook()) => {
   const decoder = new TextDecoder('latin1');
   const found = {
     evalOfDecoded: false,
@@ -291,6 +292,9 @@ export const createDumpReader = (zlibTrials = createTrialBudget(), optionKeys = 
     // Options rows whose value holds a long base64 run, set by finish(): per name key, its first
     // name and its rows (option-rows.js), and the rows past the key limit.
     encodedOptions: { candidates: [], beyond: 0 },
+    // The same rows per key of the copy's book (option-rows.js), all that is kept of them once
+    // the dump is read: a copy of thousands of dumps keeps no list of names per dump.
+    optionRowsByIndex: null,
   };
   // Takes every character once, before it is joined to the carried tail.
   const optionRows = createOptionRowReader(optionKeys);
@@ -340,6 +344,7 @@ export const createDumpReader = (zlibTrials = createTrialBudget(), optionKeys = 
     finish() {
       optionRows.finish();
       found.encodedOptions = { candidates: optionRows.candidates(), beyond: optionRows.beyond };
+      found.optionRowsByIndex = optionRows.rowsByIndex;
       searchLast(carry + decoder.decode());
     },
   };

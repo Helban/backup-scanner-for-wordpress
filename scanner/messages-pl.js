@@ -41,7 +41,7 @@ const unclaimedSearch = (params) => {
   const key = params.get('key') ?? 0;
   const start = `pierwszych ${formatCount(key)} ${plural(key, { one: 'znaku', few: 'znaków', many: 'znaków' })}`;
   const name = options === 1 ? 'jej nazwy' : 'ich nazw';
-  const tooMany = 'w zrzucie jest więcej różnych początków takich nazw, niż skaner sprawdza';
+  const tooMany = 'w zrzutach tej kopii jest więcej różnych początków takich nazw, niż skaner sprawdza';
   if (params.get('search') === 'time') {
     return {
       searched: `skaner przestał szukać ${start} ${name} w plikach tekstowych kopii po ${formatCount(params.get('seconds') ?? 0)} s, zanim je znalazł`,
@@ -586,7 +586,7 @@ const FINDING_TEXT = new Map([
     const held = options === 1
       ? `Opcja w bazie${example === '' ? '' : ` ${example}`} trzyma ${run}`
       : `Opcje w bazie, które trzymają ${run}: ${formatCount(options)}${example === '' ? '' : ` (jedna z nich: ${example})`}`;
-    return `${held}. W kopii nie ma kodu wtyczek, motywów ani samego WordPressa, więc skaner nie mógł sprawdzić, czy jakiś kod ${options === 1 ? 'ją odczytuje' : 'je odczytuje'}. Zeskanuj też kopię plików strony.`;
+    return `${held}. W kopii nie ma kodu wtyczek, motywów ani samego WordPressa tam, gdzie WordPress go trzyma (wp-content, wp-includes, wp-admin), więc skaner nie mógł sprawdzić, czy jakiś kod ${options === 1 ? 'ją odczytuje' : 'je odczytuje'}. Zeskanuj też kopię plików strony.`;
   }],
   ['db.not_found', () => 'W kopii nie ma zrzutu bazy (.sql, .sql.gz ani -db.gz z UpdraftPlusa), więc baza nie została sprawdzona.'],
   ['text.ai_instruction', (params) => (

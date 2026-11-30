@@ -821,8 +821,8 @@ kilobytes before the run and the run can cross pieces. The dumpers checked below
 break inside a value, so a real one always ends a row. A line that starts with an `INSERT` or
 `REPLACE` into an options table starts its rows, and its `VALUES` may stand on the next line. A
 line that starts with `(` or `,(` goes on with the rows of an options statement that no `;` ended
-on the line before (an empty line, or a line holding only a `--`, `#` or short `/* */` comment,
-keeps it open). Any other line is passed over, most of them by their first characters, before
+on the line before (an empty line, a line of blanks however long, or a line holding only a `--`,
+`#` or short `/* */` comment, keeps it open). Any other line is passed over, most of them by their first characters, before
 anything is kept. Whatever follows the `;` that ends a statement on its line is no row of it.
 The fields follow the statement's column list, else the columns of the table's `CREATE TABLE`
 earlier in the dump, else WordPress's order; a table whose columns lack `option_name` or
@@ -831,9 +831,9 @@ as on the server, where a second one fails or, with `IF NOT EXISTS`, does nothin
 TABLE` that names its database counts only for statements that name the same one. Past 4,096
 columns (MySQL's own limit) a `CREATE TABLE` is not kept, and past 1,024 tables a new one has
 WordPress's order. Strings in single and in double quotes, mysqldump's escapes, a doubled quote,
-a value written as a hex literal (`0x...` in either case, after blanks or `_binary`, which is how
-mariadb-dump, phpMyAdmin, UpdraftPlus, BackWPup and HeidiSQL write a binary column) and brackets
-inside a field are read, and the run is counted on the value as the database stores it, with the
+a value written as a hex literal (`0x` and digits in either case, after blanks or `_binary`,
+which is how mariadb-dump, phpMyAdmin, UpdraftPlus, BackWPup and HeidiSQL write a binary column)
+and brackets inside a field are read, and the run is counted on the value as the database stores it, with the
 escaped line breaks and JSON's `\/` read through as above.
 
 The dumpers checked: against what MariaDB 11.8 and MySQL 8 hold after loading 35 test rows built
@@ -854,17 +854,19 @@ whose value phpMyAdmin 5.2.3 exported from a binary column as hex (2026-11-30).
 SQL can be written in shapes these dumpers do not write, and some tools do write them; those are
 not read. Among them: a value computed in the statement (`X'...'`, `@variable`, `REPLACE()`,
 `REPEAT()`, `SUBSTR()` and the like; `CONCAT()` of strings is read, and `SUBSTR()` can make the
-name read differ from the one stored), `INSERT ... SET`, `INSERT ... SELECT`, `ON DUPLICATE KEY
-UPDATE`, `UPDATE` (phpMyAdmin can export a table as `UPDATE` statements), `PREPARE` and `EXECUTE`,
-a row copied in through another table, a `VALUES` further away than the next line, anything
-before the `INSERT` on its line (another statement, a `/* */` comment), a comment at the start of
-a row's line, a comment inside a row or between `VALUES` and the row that holds a `;`, `(`, comma
-or quote (other comments there are read), a table name that stands more than 256 characters into
-its line, a `VALUES` or a row that stands more than 1,024 characters into its line (behind blanks
-or a long comment), a hex literal of an odd number of digits, `USE` of another database before the
-rows (the database counts only when a statement names it), a line break inside a value that the
-dump does not escape, a dump that switches the session to `NO_BACKSLASH_ESCAPES` itself, and lines
-that end in a lone carriage return. The columns are also read wrong after a `CREATE TABLE` the
+name read differ from the one stored), `INSERT ... SET`, `INSERT ... SELECT`, the value an `ON
+DUPLICATE KEY UPDATE` sets, `UPDATE` (phpMyAdmin can export a table as `UPDATE` statements),
+`PREPARE` and `EXECUTE`, a row copied in through another table, a `VALUES` further away than the
+next line, anything before the `INSERT` on its line (another statement, a `/* */` comment, a byte
+order mark in front of the dump's first line), a comment at the start of a row's line, a comment
+inside a row or between `VALUES` and the row that holds a `;`, `(`, comma or quote, or that stands
+right before a hex literal (other comments there are read), a table name that stands more than 256
+characters into its line, a `VALUES` or a row that stands more than 1,024 characters into its line
+(behind blanks or a long comment), a hex literal of an odd number of digits, in brackets, behind a
+sign or behind another introducer than `_binary` (`_utf8mb4`, `_latin1`), `USE` of another
+database before the rows (the database counts only when a statement names it), a line break inside
+a value that the dump does not escape, a dump that switches the session to `NO_BACKSLASH_ESCAPES`
+itself, and lines that end in a lone carriage return. The columns are also read wrong after a `CREATE TABLE` the
 server never runs (one inside a `/* */` comment that spans lines, or inside another table's value
 with line breaks the dump does not escape), after `CREATE OR REPLACE TABLE`, and after an `ALTER
 TABLE` that moves a column: the first `CREATE TABLE` the reader sees counts. Telling those apart
@@ -873,9 +875,10 @@ at the end of this section.
 
 The copy's files are read only when a dump has such an option, once for all dumps. Up to 1,024
 different starts of names in the whole copy, all its dumps together, are looked for in one pass,
-so a copy of thousands of dumps holds no more names in memory than one; rows whose start comes
-after those are counted without a search, so a long list of claimed decoys does not hide the row after
-them, and rows that share a start take one place. The search stops after 60 s, as the other long
+so a copy of thousands of dumps holds no more names in memory than one. A start that one dump
+took costs nothing in the next, so many backups of one database share their places, and rows that
+share a start take one place. Rows whose start comes after those are counted without a search, so a long
+list of claimed decoys does not hide the row after them. The search stops after 60 s, as the other long
 reads of a scan do: a copy can be built so that its text starts a name at every character. The
 names not found by then are named in the finding as not looked for to the end. A copy that holds
 no PHP file of a plugin, a theme or a mu-plugin (in `wp-content`) and none of WordPress itself
@@ -893,11 +896,12 @@ uninstalled plugins left behind are there (46 of 916 option names had no file le
 them), but their longest base64 run is 128 letters. Each copy with three rows planted in its dump
 gave the finding once, for the row under a random name, and not for the rows named
 `_transient_feed_…` and `widget_text_…`, whose starts stand in WordPress's own files (measured again
-2026-11-30). A dump of plain rows reads 1.1 to 1.2 times as long as in version 1.3.2, in Node. Rows
-of an options table read 2.4 to 3.0 times as long as plain rows, and 4.4 times when their values
-are hex literals; 32 MB built against the reader, every line of it two characters inside an open
-statement, up to 5.0 times (1.1 s). A `CREATE TABLE` that never ends keeps no more than 4,096
-names in memory, and a copy of 5,000 dumps of 1,024 such rows each held 28 MB at its peak. The pass over the files took 2.8 to 4.4 s on the copy of
+2026-11-30). A dump of plain rows reads 1.1 to 1.25 times as long as in version 1.3.2, in Node.
+Rows of an options table read 2.4 to 3.0 times as long as plain rows, and 4.4 times when their
+values are hex literals; 32 MB built against the reader, every line of it two characters inside
+an open statement, up to 5.1 times (1.2 s). A `CREATE TABLE` that never ends keeps no more than 4,096
+names in memory; a copy of 5,000 dumps of 1,024 such rows each held 27 MB at its peak, and one of
+1,000 dumps of the same 1,024 names 24 MB. The pass over the files took 2.8 to 4.4 s on the copy of
 54 plugins (1.2 GB of files), and 7.5 s in a review's run on a synthetic copy of 41,708 files
 (2 GB). In a browser several times slower than Node, a larger copy can reach the 60 s, and the
 finding then says so.

@@ -1685,7 +1685,7 @@ UNCLAIMED_OPTION_MUTATIONS: list[Mutation] = [
         (sample("database_unclaimed_option_after_a_line_of_spaces"),),
     ),
     Mutation(
-        "a line of blanks cut by the piece taken as empty", OPTION_ROWS, "      if (end === text.length || first - at >= STATEMENT_HEAD) return null;\n", "",
+        "a line of blanks cut by the piece taken as empty", OPTION_ROWS, "      if (end === text.length) return null;\n", "",
         (DATABASE_TEST + "test_option_rows_read_the_same_cut_anywhere",),
     ),
     Mutation(
@@ -1757,7 +1757,7 @@ UNCLAIMED_OPTION_MUTATIONS: list[Mutation] = [
     ),
     Mutation(
         "each hex digit taken as a letter", OPTION_ROW_LEXER,
-        "    if (high < 0) {\n      high = digit;\n    } else {\n      onByte(String.fromCharCode(high * 16 + digit));\n      high = -1;\n    }",
+        "    if (high < 0) {\n      high = digit;\n    } else {\n      onByte(CHARACTER_OF_BYTE[high * 16 + digit]);\n      high = -1;\n    }",
         "    onByte(character);",
         (sample("database_unclaimed_option_hex_literal_one_letter_short"),),
     ),
@@ -1833,12 +1833,12 @@ UNCLAIMED_OPTION_MUTATIONS: list[Mutation] = [
         (sample("database_unclaimed_option_cut_in_its_row"),),
     ),
     Mutation(
-        "keys past the limit dropped", OPTION_ROWS, "    } else {\n      beyond += 1;\n    }", "    }",
+        "keys past the limit dropped", OPTION_ROWS, "    if (index < 0) {\n      beyond += 1;\n      return;\n    }", "    if (index < 0) return;",
         (DATABASE_TEST + "test_options_past_the_candidate_limit_count_as_unclaimed",),
     ),
     Mutation(
-        "rows sharing a key counted apart", OPTION_ROWS, "    if (known !== undefined) {\n      known.rows += 1;\n    } else if", "    if (false) {\n    } else if",
-        (DATABASE_TEST + "test_rows_sharing_a_key_take_one_place_under_the_limit",),
+        "rows sharing a key counted once", OPTION_ROWS, "    rowsByIndex[index] += 1;", "    rowsByIndex[index] = 1;",
+        (DATABASE_TEST + "test_rows_sharing_a_key_are_each_counted",),
     ),
     Mutation(
         "the carried tail read twice by the option rows", DATABASE, "      optionRows.feed(text);\n      searchPiece(carry + text);",
@@ -1937,6 +1937,75 @@ UNCLAIMED_OPTION_MUTATIONS: list[Mutation] = [
         (sample("database_unclaimed_option_in_a_wpvivid_database_part"), sample("database_unclaimed_option_in_a_backwpup_database_part")),
     ),
     Mutation(
+        "a key one dump took charged again in the next", OPTION_ROWS, "      if (known !== undefined) return known;\n", "",
+        (DATABASE_TEST + "test_a_name_one_dump_took_costs_nothing_in_the_next",),
+    ),
+    Mutation(
+        "a long line of blanks ends an open statement", OPTION_ROWS, "    if (mode === 'blanks') mode = statement.isOpen ? 'comment' : 'skip';",
+        "    if (mode === 'blanks') mode = 'skip';", (DATABASE_TEST + "test_option_rows_read_the_same_cut_anywhere",),
+    ),
+    Mutation(
+        "text behind a head of blanks read as an empty line", OPTION_ROWS,
+        "          if (mode === 'blanks' && !isBlankToTheEnd(text, at, end)) mode = 'skip';\n", "",
+        (DATABASE_TEST + "test_option_rows_read_the_same_cut_anywhere",),
+    ),
+    Mutation(
+        "a Windows line end ends a long line of blanks as text", OPTION_ROWS,
+        " || (first === end - 1 && text[first] === '\\r');", ";",
+        (sample("database_unclaimed_option_after_a_long_line_of_blanks_windows"),),
+    ),
+    Mutation(
+        "a hex byte past 0x7F taken as its code point", OPTION_ROW_LEXER, "onByte(CHARACTER_OF_BYTE[high * 16 + digit]);",
+        "onByte(String.fromCharCode(high * 16 + digit));", (sample("database_claimed_option_named_in_hex"),),
+    ),
+    Mutation(
+        "a hex literal after a tab not read", OPTION_ROW_LEXER, "const isBlank = (character) => character === ' ' || character === '\\t';",
+        "const isBlank = (character) => character === ' ';", (sample("database_unclaimed_option_hex_literal_after_a_tab"),),
+    ),
+    Mutation(
+        "_BINARY in capitals not read", OPTION_ROW_LEXER, "character.toLowerCase() === BINARY_INTRODUCER[introduced]",
+        "character === BINARY_INTRODUCER[introduced]", (sample("database_unclaimed_option_hex_literal_behind_binary_in_capitals"),),
+    ),
+    Mutation(
+        "only one blank before a hex literal", OPTION_ROW_LEXER, "      if (state === 'start' && isBlank(character)) return false;",
+        "      if (state === 'start' && isBlank(character)) {\n        state = 'after-blank';\n        return false;\n      }",
+        (sample("database_unclaimed_option_hex_literal_after_two_blanks"),),
+    ),
+    Mutation(
+        "the character after _binary swallowed", OPTION_ROW_LEXER,
+        "    state = introduced === BINARY_INTRODUCER.length && isBlank(character) ? 'start' : 'none';\n    return false;",
+        "    state = introduced === BINARY_INTRODUCER.length && isBlank(character) ? 'start' : 'none';\n    return true;",
+        (sample("database_unclaimed_option_string_behind_binary"),),
+    ),
+    Mutation(
+        "Windows names hold no code", UNCLAIMED_OPTIONS, "const lower = entry.name.toLowerCase().replaceAll('\\\\', '/');",
+        "const lower = entry.name.toLowerCase();", (sample("database_unclaimed_option_beside_a_plugin_file_in_windows_names"),),
+    ),
+    Mutation(
+        "wp-admin holds no code", UNCLAIMED_OPTIONS, "const CORE_FOLDERS = new Set(['wp-includes', 'wp-admin']);",
+        "const CORE_FOLDERS = new Set(['wp-includes']);", (sample("database_unclaimed_option_beside_wp_admin_alone"),),
+    ),
+    Mutation(
+        "a theme holds no code", UNCLAIMED_OPTIONS, "const CONTENT_FOLDERS = new Set(['plugins', 'themes', 'mu-plugins']);",
+        "const CONTENT_FOLDERS = new Set(['plugins', 'mu-plugins']);", (sample("database_unclaimed_option_beside_a_theme_file"),),
+    ),
+    Mutation(
+        "a mu-plugin holds no code", UNCLAIMED_OPTIONS, "const CONTENT_FOLDERS = new Set(['plugins', 'themes', 'mu-plugins']);",
+        "const CONTENT_FOLDERS = new Set(['plugins', 'themes']);", (sample("database_unclaimed_option_beside_a_mu_plugin_file"),),
+    ),
+    Mutation(
+        "drop table in lower case passed over", OPTION_ROWS, "new Set(['i', 'I', 'r', 'R', 'c', 'C', 'd', 'D'])", "new Set(['i', 'I', 'r', 'R', 'c', 'C', 'D'])",
+        (sample("database_unclaimed_option_drop_table_in_lower_case"),),
+    ),
+    Mutation(
+        "create table in lower case passed over", OPTION_ROWS, "new Set(['i', 'I', 'r', 'R', 'c', 'C', 'd', 'D'])", "new Set(['i', 'I', 'r', 'R', 'C', 'd', 'D'])",
+        (sample("database_unclaimed_option_create_table_in_lower_case"),),
+    ),
+    Mutation(
+        "replace in lower case passed over", OPTION_ROWS, "new Set(['i', 'I', 'r', 'R', 'c', 'C', 'd', 'D'])", "new Set(['i', 'I', 'R', 'c', 'C', 'd', 'D'])",
+        (sample("database_unclaimed_option_replace_in_lower_case"),),
+    ),
+    Mutation(
         "a plugin's PHP file taken for no code", UNCLAIMED_OPTIONS, "lower.endsWith('.php')", "lower.endsWith('.phpx')",
         (sample("database_unclaimed_option_beside_a_plugin_file"),),
     ),
@@ -1983,10 +2052,6 @@ UNCLAIMED_OPTION_MUTATIONS: list[Mutation] = [
     ),
     Mutation(
         "hex digits in capitals not read", OPTION_ROW_LEXER, "HEX_DIGITS.indexOf(character.toLowerCase())", "HEX_DIGITS.indexOf(character)",
-        (sample("database_unclaimed_option_hex_literal_in_capitals"),),
-    ),
-    Mutation(
-        "0X not read", OPTION_ROW_LEXER, "(state === 'zero' && (character === 'x' || character === 'X'))", "(state === 'zero' && character === 'x')",
         (sample("database_unclaimed_option_hex_literal_in_capitals"),),
     ),
     Mutation(
@@ -2048,11 +2113,11 @@ UNCLAIMED_OPTION_MUTATIONS: list[Mutation] = [
         (sample("database_unclaimed_option_create_table_with_its_keys"),),
     ),
     Mutation(
-        "a head of blanks read as an empty line", OPTION_ROWS, "    if (first === STATEMENT_HEAD) return 'skip';\n", "",
+        "a head of blanks read as an empty line", OPTION_ROWS, "    if (first === STATEMENT_HEAD) return 'blanks';\n", "",
         (DATABASE_TEST + "test_option_rows_read_the_same_cut_anywhere",),
     ),
     Mutation(
-        "a copy without code says nothing", DATABASE, "    reportOptionsNotCompared(container.reporter, encodedOptions);\n", "",
+        "a copy without code says nothing", DATABASE, "    reportOptionsNotCompared(container.reporter, encodedOptions, book);\n", "",
         (sample("database_unclaimed_option_in_a_zip_of_only_the_dump"),),
     ),
     Mutation(

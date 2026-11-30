@@ -11,7 +11,8 @@ const IDENTIFIER_QUOTES = /[`"]/g;
 export const DEFAULT_COLUMNS = { name: 1, value: 2 };
 
 // A line of a CREATE TABLE: indented, a column's name in quotes (SHOW CREATE TABLE quotes every
-// one), or a word of NOT_A_COLUMN.
+// one; a dump written with --skip-quote-names leaves them bare, and its tables have WordPress's
+// order then), or a word of NOT_A_COLUMN.
 const COLUMN_LINE = /^[ \t]+(`[^`]*`|"[^"]*"|\w+)[ \t]/;
 const isQuoted = (identifier) => identifier[0] === '`' || identifier[0] === '"';
 const NOT_A_COLUMN = new Set(['primary', 'key', 'unique', 'index', 'constraint', 'fulltext', 'spatial', 'foreign', 'check', 'period']);

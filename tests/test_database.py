@@ -290,6 +290,41 @@ def test_a_name_one_dump_took_costs_nothing_in_the_next(scan_patched):
     assert unclaimed_findings(scan_patched(archive, ONE_CANDIDATE)) == []
 
 
+def unclaimed_examples(report: dict) -> list:
+    return [(entry["path"], entry["params"]["example"], entry["params"]["options"]) for entry in report["findings"]
+            if entry["rule"] == "db.unclaimed_encoded_option"]
+
+
+def test_each_dump_names_only_its_own_options(scan):
+    archive = site_with_database(option_row(UNCLAIMED_NAME, letters(1500)), Member("old.sql", option_row(b"zq4wpm8t_other", letters(1500))))()
+    assert unclaimed_examples(scan(archive)) == [("database.sql", UNCLAIMED_NAME.decode(), 1), ("old.sql", "zq4wpm8t_other", 1)]
+
+
+def test_a_dump_names_its_own_option_of_a_start_another_dump_took(scan):
+    """Two dumps whose names share their start: each finding names its own dump's option."""
+    archive = site_with_database(option_row(b"xq7vlk2m_alpha", letters(1500)), Member("old.sql", option_row(b"xq7vlk2m_bravo", letters(1500))))()
+    assert unclaimed_examples(scan(archive)) == [("database.sql", "xq7vlk2m_alpha", 1), ("old.sql", "xq7vlk2m_bravo", 1)]
+
+
+KEPT_OF_A_DUMP = """async (row) => {
+  const { createDumpReader } = await import('/scanner/database.js');
+  const reader = createDumpReader();
+  reader.feed(new TextEncoder().encode(row));
+  reader.finish();
+  const held = reader.found.optionHeld;
+  const arrayBytes = Object.values(held).filter(ArrayBuffer.isView).reduce((total, array) => total + array.byteLength, 0);
+  return { pairs: Array.from(held.pairs), examples: held.examples, arrayBytes };
+}"""
+
+
+def test_a_dump_keeps_only_the_keys_it_holds(page, site_url):
+    """What a dump keeps to the end of the scan grows with its own rows, not with the book's size:
+    one key is its index in the book and its rows, and no name of its own when the book has it."""
+    page.goto(site_url)
+    kept = page.evaluate(KEPT_OF_A_DUMP, option_row(UNCLAIMED_NAME, letters(1500)).decode())
+    assert kept == {"pairs": [0, 1], "examples": None, "arrayBytes": 8}
+
+
 def test_a_copy_without_code_shows_the_name_as_written(scan):
     name = "zażółć_ustawienia"
     report = scan(craft_zip([Member("database.sql", option_row(name.encode(), letters(1500)))]))
@@ -436,6 +471,8 @@ OPTION_SHAPES = (
     + b"INSERT INTO `wp_options` VALUES\n" + b" " * 1100 + b"x\n(73,'blank_name','" + letters(1500) + b"','no');\n"
     + b"INSERT INTO `wp_options` VALUES\n" + b" " * 40 + b"\n(74,'space_name','" + letters(1500) + b"','no');\n"
     + b"INSERT INTO `wp_options` VALUES\n" + b" " * 1100 + b"\n(75,'longblank_name','" + letters(1500) + b"','no');\n"
+    + b"INSERT INTO `wp_options` VALUES\n" + b" " * 1100 + b"\r     \n(76,'crblank_name','" + letters(1500) + b"','no');\n"
+    + b"INSERT INTO `wp_options` VALUES\n" + b" " * 1100 + b"\r\n(77,'crlfblank_name','" + letters(1500) + b"','no');\n"
 ).decode()
 OPTION_SHAPES_READ = {
     "candidates": [
@@ -443,6 +480,7 @@ OPTION_SHAPES_READ = {
         {"key": "hex_name", "example": "hex_name", "rows": 1},
         {"key": "space_na", "example": "space_name", "rows": 1},
         {"key": "longblan", "example": "longblank_name", "rows": 1},
+        {"key": "crlfblan", "example": "crlfblank_name", "rows": 1},
     ],
     "beyond": 0,
 }

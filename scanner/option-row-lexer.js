@@ -149,8 +149,10 @@ const createHexReader = (onByte) => {
     return false;
   };
   return {
+    // A field starts afresh: half a byte of an odd hex literal before it is no part of it.
     startField() {
       state = 'start';
+      high = -1;
     },
     reset() {
       state = 'none';

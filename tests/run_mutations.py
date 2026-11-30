@@ -1617,6 +1617,7 @@ OPTION_ROWS = "scanner/option-rows.js"
 UNCLAIMED_OPTIONS = "scanner/unclaimed-options.js"
 OPTION_TABLES = "scanner/option-tables.js"
 OPTION_ROW_LEXER = "scanner/option-row-lexer.js"
+OPTION_NAMES = "scanner/option-names.js"
 DATABASE_TEST = "test_database.py::"
 # An options row holding a long base64 run whose name no text file of the copy mentions.
 UNCLAIMED_OPTION_MUTATIONS: list[Mutation] = [
@@ -1833,11 +1834,12 @@ UNCLAIMED_OPTION_MUTATIONS: list[Mutation] = [
         (sample("database_unclaimed_option_cut_in_its_row"),),
     ),
     Mutation(
-        "keys past the limit dropped", OPTION_ROWS, "    if (index < 0) {\n      beyond += 1;\n      return;\n    }", "    if (index < 0) return;",
+        "keys past the limit dropped", OPTION_ROWS, "    if (index < 0) beyond += 1;\n    else tally.count(index, name);",
+        "    if (index >= 0) tally.count(index, name);",
         (DATABASE_TEST + "test_options_past_the_candidate_limit_count_as_unclaimed",),
     ),
     Mutation(
-        "rows sharing a key counted once", OPTION_ROWS, "    rowsByIndex[index] += 1;", "    rowsByIndex[index] = 1;",
+        "rows sharing a key counted once", OPTION_NAMES, "      pairs[position + 1] += 1;", "      pairs[position + 1] = 1;",
         (DATABASE_TEST + "test_rows_sharing_a_key_are_each_counted",),
     ),
     Mutation(
@@ -1937,21 +1939,21 @@ UNCLAIMED_OPTION_MUTATIONS: list[Mutation] = [
         (sample("database_unclaimed_option_in_a_wpvivid_database_part"), sample("database_unclaimed_option_in_a_backwpup_database_part")),
     ),
     Mutation(
-        "a key one dump took charged again in the next", OPTION_ROWS, "      if (known !== undefined) return known;\n", "",
+        "a key one dump took charged again in the next", OPTION_NAMES, "      if (known !== undefined) return known;\n", "",
         (DATABASE_TEST + "test_a_name_one_dump_took_costs_nothing_in_the_next",),
     ),
     Mutation(
-        "a long line of blanks ends an open statement", OPTION_ROWS, "    if (mode === 'blanks') mode = statement.isOpen ? 'comment' : 'skip';",
-        "    if (mode === 'blanks') mode = 'skip';", (DATABASE_TEST + "test_option_rows_read_the_same_cut_anywhere",),
+        "a long line of blanks ends an open statement", OPTION_ROWS, "    if (mode === 'blanks' || mode === 'blanks-cr') mode = statement.isOpen ? 'comment' : 'skip';",
+        "    if (mode === 'blanks' || mode === 'blanks-cr') mode = 'skip';", (DATABASE_TEST + "test_option_rows_read_the_same_cut_anywhere",),
     ),
     Mutation(
         "text behind a head of blanks read as an empty line", OPTION_ROWS,
-        "          if (mode === 'blanks' && !isBlankToTheEnd(text, at, end)) mode = 'skip';\n", "",
+        "          if (mode === 'blanks' || mode === 'blanks-cr') mode = blanksAfter(mode, text, at, end);\n", "",
         (DATABASE_TEST + "test_option_rows_read_the_same_cut_anywhere",),
     ),
     Mutation(
         "a Windows line end ends a long line of blanks as text", OPTION_ROWS,
-        " || (first === end - 1 && text[first] === '\\r');", ";",
+        "    if (state === 'blanks' && character === '\\r') {\n      state = 'blanks-cr';\n      continue;\n    }\n", "",
         (sample("database_unclaimed_option_after_a_long_line_of_blanks_windows"),),
     ),
     Mutation(
@@ -2004,6 +2006,39 @@ UNCLAIMED_OPTION_MUTATIONS: list[Mutation] = [
     Mutation(
         "replace in lower case passed over", OPTION_ROWS, "new Set(['i', 'I', 'r', 'R', 'c', 'C', 'd', 'D'])", "new Set(['i', 'I', 'R', 'c', 'C', 'd', 'D'])",
         (sample("database_unclaimed_option_replace_in_lower_case"),),
+    ),
+    Mutation(
+        "text after a carriage return in a long line of blanks taken as blank", OPTION_ROWS,
+        "    if (state === 'blanks' && (character === ' ' || character === '\\t')) continue;",
+        "    if (character === ' ' || character === '\\t' || character === '\\r' || character === 'x') continue;",
+        (sample("database_unclaimed_option_after_a_long_line_of_blanks_with_text_after_its_cr"),),
+    ),
+    Mutation(
+        "blanks after a carriage return taken as the line's end", OPTION_ROWS,
+        "    if (state === 'blanks' && (character === ' ' || character === '\\t')) continue;",
+        "    if (character === ' ' || character === '\\t') continue;",
+        (DATABASE_TEST + "test_option_rows_read_the_same_cut_anywhere",),
+    ),
+    Mutation(
+        "a dump shows the book's name for its own option", OPTION_NAMES, "        if (name !== book.entry(index).example) (ownExamples ??= new Map()).set(index, name);\n", "",
+        (DATABASE_TEST + "test_a_dump_names_its_own_option_of_a_start_another_dump_took",),
+    ),
+    Mutation(
+        "a dump lists the keys of other dumps", OPTION_NAMES, "    const index = held.pairs[position];\n", "    const index = position / 2;\n", (DATABASE_TEST + "test_each_dump_names_only_its_own_options",),
+    ),
+    Mutation(
+        "a dump keeps a place for every key of the book", OPTION_NAMES,
+        "    held: () => (pairs.length === 0 ? null : { pairs: Uint32Array.from(pairs), examples: ownExamples }),",
+        "    held: () => (pairs.length === 0 ? null : { pairs: Uint32Array.from(pairs), examples: ownExamples, room: new Uint32Array(1024) }),",
+        (DATABASE_TEST + "test_a_dump_keeps_only_the_keys_it_holds",),
+    ),
+    Mutation(
+        "0X read as hex", OPTION_ROW_LEXER, "(state === 'zero' && character === 'x')", "(state === 'zero' && (character === 'x' || character === 'X'))",
+        (sample("database_unclaimed_option_capital_x_not_hex"),),
+    ),
+    Mutation(
+        "half a byte carried into the next field", OPTION_ROW_LEXER, "      state = 'start';\n      high = -1;\n", "      state = 'start';\n",
+        (sample("database_unclaimed_option_after_an_odd_hex_field"),),
     ),
     Mutation(
         "a plugin's PHP file taken for no code", UNCLAIMED_OPTIONS, "lower.endsWith('.php')", "lower.endsWith('.phpx')",

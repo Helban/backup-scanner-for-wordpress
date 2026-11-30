@@ -3570,6 +3570,24 @@ SAMPLES: list[Sample] = [
         frozenset({UNCLAIMED_IN_DUMP}),
     ),
     Sample(
+        # After the carriage return only the line's end may come: this line is no empty line.
+        "database_unclaimed_option_after_a_long_line_of_blanks_with_text_after_its_cr",
+        site_with_database(b"INSERT INTO `wp_options` VALUES\n" + b" " * 1100 + b"\rx\n" + OPTION_TUPLE + b";\n"),
+        frozenset(),
+    ),
+    Sample(
+        # Servers refuse 0X; the reader takes it for no hex literal either.
+        "database_unclaimed_option_capital_x_not_hex",
+        site_with_database(b"INSERT INTO `wp_options` VALUES (70,'" + UNCLAIMED_NAME + b"',0X" + letters(1500).hex().encode() + b",'no');\n"),
+        frozenset(),
+    ),
+    Sample(
+        # An odd hex literal in an earlier field leaves no half byte for the value's own literal.
+        "database_unclaimed_option_after_an_odd_hex_field",
+        site_with_database(b"INSERT INTO `wp_options` VALUES (0x1,'" + UNCLAIMED_NAME + b"',0x" + letters(1500).hex().encode() + b",'no');\n"),
+        frozenset({UNCLAIMED_IN_DUMP}),
+    ),
+    Sample(
         "database_unclaimed_option_after_a_long_line_of_blanks_windows",
         site_with_database((b"INSERT INTO `wp_options` VALUES\n" + b" " * 1100 + b"\n" + OPTION_TUPLE + b";\n").replace(b"\n", b"\r\n")),
         frozenset({UNCLAIMED_IN_DUMP}),

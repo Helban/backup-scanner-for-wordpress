@@ -14,7 +14,7 @@
 // list, else from the table's CREATE TABLE earlier in the dump (option-tables.js), else
 // WordPress's order. docs/rules.md names the dumpers checked and the shapes that are not read.
 
-import { CANDIDATES_LIMIT, keyOf } from './unclaimed-options.js';
+import { candidatesOf, createDumpTally, createKeyBook } from './option-names.js';
 import { IDENTIFIER, columnsOf, createTableShapes, tableKeyOf } from './option-tables.js';
 import { OPTION_RUN_LETTERS, createRowLexer } from './option-row-lexer.js';
 
@@ -55,52 +55,28 @@ const firstVisible = (text, at, end) => {
   while (first < end && (text[first] === ' ' || text[first] === '\t')) first += 1;
   return first;
 };
-// Blanks to the line's end, a Windows line end's carriage return counted with them.
-const isBlankToTheEnd = (text, at, end) => {
-  const first = firstVisible(text, at, end);
-  return first === end || (first === end - 1 && text[first] === '\r');
-};
-
-// The name keys (unclaimed-options.js keyOf) a copy keeps for the lookup, shared by all its dumps,
-// each with the first name seen with it: a key one dump took costs nothing in the next, and a copy
-// of thousands of dumps holds no more names than one dump. indexOf() is -1 once the book is full.
-export const createKeyBook = () => {
-  const indexByKey = new Map();
-  const entries = [];
-  return {
-    indexOf(name) {
-      const key = keyOf(name);
-      const known = indexByKey.get(key);
-      if (known !== undefined) return known;
-      if (entries.length >= CANDIDATES_LIMIT) return -1;
-      indexByKey.set(key, entries.length);
-      entries.push({ key, example: name });
-      return entries.length - 1;
-    },
-    entry: (index) => entries[index],
-    get size() {
-      return entries.length;
-    },
-  };
-};
-
-// A dump's keys with their rows, from the book and the dump's rows per key: each key's first name
-// the copy saw, and how many of the dump's rows had it.
-export const candidatesOf = (book, rowsByIndex) => {
-  const held = [];
-  if (rowsByIndex === null) return held;
-  for (let index = 0; index < book.size; index += 1) {
-    if (rowsByIndex[index] > 0) held.push({ ...book.entry(index), rows: rowsByIndex[index] });
+// The rest of a line that started with STATEMENT_HEAD blanks, piece by piece: 'blanks' while only
+// blanks came, 'blanks-cr' after a Windows line end's carriage return, after which only the line's
+// end may come, and 'skip' for anything else.
+const blanksAfter = (mode, text, at, end) => {
+  let state = mode;
+  for (let position = at; position < end; position += 1) {
+    const character = text[position];
+    if (state === 'blanks' && (character === ' ' || character === '\t')) continue;
+    if (state === 'blanks' && character === '\r') {
+      state = 'blanks-cr';
+      continue;
+    }
+    return 'skip';
   }
-  return held;
+  return state;
 };
 
 // feed(text) piece by piece, as latin1, then finish(). `candidates()` returns, for each name key
-// of this dump, the first name the copy saw with it and how many of this dump's rows had it;
-// `beyond` counts the rows whose key found the copy's book full.
+// of this dump, its first name with it and how many of its rows had it (option-names.js); `beyond`
+// counts the rows whose key found the copy's book full.
 export const createOptionRowReader = (book = createKeyBook()) => {
-  // Rows per key of the book; only a dump that holds such rows gets one.
-  let rowsByIndex = null;
+  const tally = createDumpTally(book);
   let beyond = 0;
   let head = '';
   let mode = 'head';
@@ -108,12 +84,8 @@ export const createOptionRowReader = (book = createKeyBook()) => {
   const tables = createTableShapes();
   const row = createRowLexer((name) => {
     const index = book.indexOf(name);
-    if (index < 0) {
-      beyond += 1;
-      return;
-    }
-    rowsByIndex ??= new Uint32Array(CANDIDATES_LIMIT);
-    rowsByIndex[index] += 1;
+    if (index < 0) beyond += 1;
+    else tally.count(index, name);
   });
 
   const openRows = (columns, rest) => {
@@ -169,7 +141,7 @@ export const createOptionRowReader = (book = createKeyBook()) => {
 
   const endLine = () => {
     if (mode === 'head') mode = decide();
-    if (mode === 'blanks') mode = statement.isOpen ? 'comment' : 'skip';
+    if (mode === 'blanks' || mode === 'blanks-cr') mode = statement.isOpen ? 'comment' : 'skip';
     if (mode !== 'comment') {
       statement.isOpen = mode === 'rows' && row.endsOpen();
       statement.isAwaitingValues = mode === 'awaiting';
@@ -216,7 +188,7 @@ export const createOptionRowReader = (book = createKeyBook()) => {
           if (head.length >= STATEMENT_HEAD) mode = decide();
         } else {
           if (mode === 'rows') row.read(text.slice(at, end));
-          if (mode === 'blanks' && !isBlankToTheEnd(text, at, end)) mode = 'skip';
+          if (mode === 'blanks' || mode === 'blanks-cr') mode = blanksAfter(mode, text, at, end);
           at = end;
         }
         if (at === lineEnd) {
@@ -230,11 +202,10 @@ export const createOptionRowReader = (book = createKeyBook()) => {
     finish() {
       row.endRow();
     },
-    candidates: () => candidatesOf(book, rowsByIndex),
-    // The rows per key of the book; null for a dump that holds no such row.
-    get rowsByIndex() {
-      return rowsByIndex;
-    },
+    candidates: () => candidatesOf(book, tally.held()),
+    // What the rest of the scan keeps of this dump's keys (option-names.js); null for a dump that
+    // holds no such row.
+    held: () => tally.held(),
     get beyond() {
       return beyond;
     },

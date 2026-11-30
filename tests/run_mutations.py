@@ -165,7 +165,7 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
     ),
     Mutation(
         "zlib kept as base64 in a row not told", DATABASE,
-        "return unpacked === null ? null : { rule: ZLIB_RULE, unpacked: shownBytes(unpacked) };", "return null;",
+        "return unpacked === null ? null : { rule: ZLIB_RULE, unpacked: shownHead(unpacked) };", "return null;",
         (sample("database_encoded_compressed_default"),),
     ),
     *(
@@ -176,7 +176,7 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
     Mutation("any second byte taken for a level byte", DATABASE, "ZLIB_LEVEL_BYTES.has(decoded.charCodeAt(1))", "true", (sample("database_compressed_lookalikes"),)),
     Mutation(
         "bytes behind a zlib header not unpacked", DATABASE,
-        "return unpacked === null ? null : { rule: ZLIB_RULE, unpacked: shownBytes(unpacked) };", "return { rule: ZLIB_RULE, unpacked: '' };",
+        "return unpacked === null ? null : { rule: ZLIB_RULE, unpacked: shownHead(unpacked) };", "return { rule: ZLIB_RULE, unpacked: '' };",
         (sample("database_compressed_lookalikes"),),
     ),
     Mutation(
@@ -242,23 +242,50 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
         (DATABASE_TEST + "test_a_zlib_finding_shows_only_the_head_of_what_it_unpacked",),
     ),
     Mutation(
-        "the place counted in the piece, not the dump", DATABASE, "offset: reading.textStart + runStart,", "offset: runStart,",
+        "the place counted in the piece, not the dump", DATABASE, "offset: reading.textStart + letterAt,", "offset: letterAt,",
         (CUT_TEST,),
+    ),
+    Mutation(
+        "the place taken at the run's start, not its letters", DATABASE, "offset: reading.textStart + letterAt,", "offset: reading.textStart + runStart,",
+        (DATABASE_TEST + "test_a_file_behind_a_mail_header_is_shown_where_its_letters_start", DATABASE_TEST + "test_escaped_line_breaks_before_the_letters_are_not_the_place"),
+    ),
+    Mutation(
+        "the quote taken at the run's start, not its letters", DATABASE,
+        "excerptLeadingTo(reading.text, letterAt)", "excerptLeadingTo(reading.text, runStart)",
+        (DATABASE_TEST + "test_a_file_behind_a_mail_header_is_shown_where_its_letters_start", DATABASE_TEST + "test_escaped_line_breaks_before_the_letters_are_not_the_place"),
+    ),
+    Mutation(
+        "escaped line breaks taken for letters", DATABASE,
+        "  while (at < head.end && IS_BASE64_LETTER[text.charCodeAt(at)] !== 1) at += Math.max(1, escapeLength(text, at));\n", "",
+        (DATABASE_TEST + "test_escaped_line_breaks_before_the_letters_are_not_the_place",),
     ),
     Mutation(
         "the carried text's place not moved on", DATABASE, "    carryStart += keepFrom;\n", "",
         (CUT_TEST,),
     ),
     Mutation(
-        "the row around a run not quoted", DATABASE, "excerpt: excerptAround(reading.text, runStart),", "excerpt: '',",
+        "the row of a finding not quoted", DATABASE, "excerpt: excerptLeadingTo(reading.text, letterAt),", "excerpt: '',",
         (CUT_TEST, DATABASE_TEST + "test_a_spent_zlib_budget_names_the_trials_it_took"),
+    ),
+    Mutation(
+        "the quote runs past the letters' start", "scanner/excerpt.js", "const LEADING_RUN_CHARACTERS = 16;", "const LEADING_RUN_CHARACTERS = 200;",
+        (CUT_TEST,),
+    ),
+    Mutation(
+        "a quote's line start only at a line feed", "scanner/excerpt.js",
+        "Math.max(source.lastIndexOf('\\n', at - 1), source.lastIndexOf('\\r', at - 1)) + 1", "source.lastIndexOf('\\n', at - 1) + 1",
+        (DATABASE_TEST + "test_a_lone_carriage_return_ends_the_quoted_line",),
     ),
     Mutation(
         "fewer decoded bytes shown", DATABASE, "const SHOWN_BYTES = 32;", "const SHOWN_BYTES = 16;",
         (CUT_TEST,),
     ),
     Mutation(
-        "what the trial unpacked not shown", DATABASE, "{ rule: ZLIB_RULE, unpacked: shownBytes(unpacked) }", "{ rule: ZLIB_RULE }",
+        "bytes cut off without a mark", DATABASE, "bytes.length > SHOWN_BYTES ? CUT_MARK : ''", "''",
+        (CUT_TEST, DATABASE_TEST + "test_a_zlib_finding_shows_only_the_head_of_what_it_unpacked"),
+    ),
+    Mutation(
+        "what the trial unpacked not shown", DATABASE, "{ rule: ZLIB_RULE, unpacked: shownHead(unpacked) }", "{ rule: ZLIB_RULE }",
         (DATABASE_TEST + "test_a_zlib_finding_shows_its_work",),
     ),
     Mutation(
@@ -270,17 +297,60 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
         (DATABASE_TEST + "test_bytes_outside_printable_ascii_are_shown_as_hex",),
     ),
     Mutation(
-        "a backslash shown as it is", DATABASE, " && byte !== BACKSLASH_BYTE", "",
+        "a backslash shown as it is", DATABASE, "new Set([0x5c, 0x22])", "new Set([0x22])",
         (DATABASE_TEST + "test_bytes_outside_printable_ascii_are_shown_as_hex",),
     ),
     Mutation(
-        "the English sentence keeps the work to itself", "scanner/messages-en.js", "    + `Look for the code that reads it back.${shownWork(params)}`", "    + 'Look for the code that reads it back.'",
-        (DATABASE_TEST + "test_the_sentence_says_where_and_what",),
+        "a double quote shown as it is", DATABASE, "new Set([0x5c, 0x22])", "new Set([0x5c])",
+        (DATABASE_TEST + "test_bytes_outside_printable_ascii_are_shown_as_hex",),
     ),
     Mutation(
-        "the Polish sentence keeps the work to itself", "scanner/messages-pl.js", "    + `więc zawartości nie sprawdził. Poszukaj kodu, który go odczytuje.${shownWork(params)}`",
-        "    + 'więc zawartości nie sprawdził. Poszukaj kodu, który go odczytuje.'",
-        (DATABASE_TEST + "test_the_sentence_says_where_and_what",),
+        "a cut address left unmasked", "scanner/report-export.js", "const isCut = end > at + 1 && text[end] === CUT_MARK;", "const isCut = false;",
+        ("test_page_report.py::test_masking_keeps_everything_but_the_name_before_the_at_sign",),
+    ),
+    *(
+        Mutation(
+            f"the {language} {label} sentence keeps the work to itself", f"scanner/messages-{language}.js", find, find.replace("${shownWork(params)}", ""),
+            (DATABASE_TEST + "test_every_base64_sentence_says_where_and_what",),
+        )
+        for language, label, find in (
+            ("en", "program", "${PACKED_PROGRAM_NOTE}${shownWork(params)}`"),
+            ("en", "code", "this row.${shownWork(params)}`"),
+            ("en", "archive", "${PACKED_ARCHIVE_NOTE}${shownWork(params)}`"),
+            ("en", "zlib", "back.${shownWork(params)}${trialWork(params)}`"),
+            ("pl", "program", "${PACKED_PROGRAM_NOTE}${shownWork(params)}`"),
+            ("pl", "code", "ten wiersz.${shownWork(params)}`"),
+            ("pl", "archive", "${PACKED_ARCHIVE_NOTE}${shownWork(params)}`"),
+            ("pl", "zlib", "odczytuje.${shownWork(params)}${trialWork(params)}`"),
+        )
+    ),
+    *(
+        Mutation(
+            f"the {language} zlib sentence says nothing of its trial", f"scanner/messages-{language}.js", "${shownWork(params)}${trialWork(params)}`", "${shownWork(params)}`",
+            (DATABASE_TEST + "test_every_base64_sentence_says_where_and_what",),
+        )
+        for language in ("en", "pl")
+    ),
+    *(
+        Mutation(
+            f"the {language} not-checked line keeps its place to itself", f"scanner/messages-{language}.js", find, "",
+            (DATABASE_TEST + "test_every_base64_sentence_says_where_and_what",),
+        )
+        for language, find in (("en", " The first one it did not try starts ${placeInDump(params)}."), ("pl", " Pierwszy niesprawdzony ciąg zaczyna się ${placeInDump(params)}."))
+    ),
+    *(
+        Mutation(
+            f"the {language} sentence never says the first byte", f"scanner/messages-{language}.js", "return offset === 0 ?", "return false ?",
+            (DATABASE_TEST + "test_every_base64_sentence_says_where_and_what",),
+        )
+        for language in ("en", "pl")
+    ),
+    *(
+        Mutation(
+            f"the {language} trial that unpacked nothing shown as empty", f"scanner/messages-{language}.js", "return unpacked === '' ?", "return unpacked === 'never' ?",
+            (DATABASE_TEST + "test_every_base64_sentence_says_where_and_what",),
+        )
+        for language in ("en", "pl")
     ),
     Mutation(
         "zlib's checksum not compared", GUNZIP, "    if (adler !== memberChecksum) {\n", "    if (false) {\n",
@@ -3739,8 +3809,16 @@ MUTATIONS: list[Mutation] = [
         ("test_report_details.py::test_a_code_finding_shows_its_line",),
     ),
     Mutation(
-        "excerpt taken from the start of the line", "scanner/excerpt.js", "Math.max(lineStart, at - BEFORE_CHARACTERS)", "lineStart",
+        "excerpt taken from the start of the line", "scanner/excerpt.js",
+        "const from = Math.max(lineStart, at - BEFORE_CHARACTERS);\n  const to = Math.min(lineEnd, from + EXCERPT_CHARACTERS);",
+        "const from = lineStart;\n  const to = Math.min(lineEnd, from + EXCERPT_CHARACTERS);",
         ("test_report_details.py::test_a_long_line_is_shown_as_a_window_around_the_place",),
+    ),
+    Mutation(
+        "a dump row quoted from the start of its line", "scanner/excerpt.js",
+        "const from = Math.max(lineStart, at - BEFORE_CHARACTERS);\n  return `${from > lineStart ? CUT_MARK : ''}${asUtf8(source.slice(from, at + LEADING_RUN_CHARACTERS))",
+        "const from = lineStart;\n  return `${from > lineStart ? CUT_MARK : ''}${asUtf8(source.slice(from, at + LEADING_RUN_CHARACTERS))",
+        (DATABASE_TEST + "test_escaped_line_breaks_before_the_letters_are_not_the_place",),
     ),
     Mutation(
         "excerpt bytes not read back as UTF-8", "scanner/excerpt.js",
@@ -3902,7 +3980,7 @@ MUTATIONS: list[Mutation] = [
     ),
     Mutation(
         "anything around an at sign masked", "scanner/report-export.js",
-        "const isAddress = start < at && text.slice(at + 1, end).includes('.');", "const isAddress = true;",
+        "const isAddress = start < at && (isCut || text.slice(at + 1, end).includes('.'));", "const isAddress = true;",
         ("test_page_report.py::test_masking_keeps_everything_but_the_name_before_the_at_sign",),
     ),
     Mutation(

@@ -397,6 +397,9 @@ def test_the_report_can_be_downloaded_as_json(scan, page, tmp_path):
     "mail jan.kowalski+test@firma.example.pl now",
     "two: a@b.co, c.d@e.org",
     "x" * 5000 + "@" + "y" * 5000,
+    # An address a quote or the shown bytes cut inside its domain, before its dot.
+    "…ttt','john.smith@exam…",
+    'are "<?php // by ann.kowalska@example…".',
 ])
 def test_masking_keeps_everything_but_the_name_before_the_at_sign(text, page, site_url):
     page.goto(site_url)
@@ -405,6 +408,8 @@ def test_masking_keeps_everything_but_the_name_before_the_at_sign(text, page, si
         "mail jan.kowalski+test@firma.example.pl now": "mail j***@firma.example.pl now",
         "two: a@b.co, c.d@e.org": "two: a***@b.co, c***@e.org",
         "a@b@c.d": "a@b***@c.d",
+        "…ttt','john.smith@exam…": "…ttt','j***@exam…",
+        'are "<?php // by ann.kowalska@example…".': 'are "<?php // by a***@example…".',
     }
     assert masked == expected.get(text, text)
 

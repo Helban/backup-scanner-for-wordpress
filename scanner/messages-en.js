@@ -161,16 +161,20 @@ const encodedRow = (params) => {
   return table === '' ? 'A row of the database' : `A row of the ${table} table`;
 };
 
-// What such a finding was told by, so that a reader can check it against the row: where the run
-// starts in the dump, its first decoded bytes and, for zlib, the start of what the trial unpacked
-// (database.js shownBytes writes any byte that is not printable ASCII as \xNN).
-const shownWork = (params) => {
-  const unpacked = String(params.get('unpacked') ?? '');
-  const trial = unpacked === '' ? '' : ` Unpacked, it begins "${unpacked}".`;
-  const decoded = String(params.get('decoded') ?? '');
+// What a reader needs to find such a row and check it (database.js noteEncodedFile): where the
+// letters start in the dump, and their first decoded bytes, any byte that is not printable ASCII
+// written as \xNN and "…" when more follow. Each rule names the first such row of a dump only.
+const placeInDump = (params) => {
   const offset = params.get('offset') ?? 0;
-  const where = offset === 0 ? 'at the very start of the dump' : `${withNoun(offset, 'byte', 'bytes')} into the dump`;
-  return ` The base64 starts ${where}, and its first decoded bytes are "${decoded}".${trial}`;
+  return offset === 0 ? 'at the first byte of the dump' : `${withNoun(offset, 'byte', 'bytes')} into the dump`;
+};
+const shownWork = (params) => (
+  ` The first such base64 starts ${placeInDump(params)}, and its first decoded bytes are "${String(params.get('decoded') ?? '')}".`
+);
+// What the zlib trial unpacked; nothing when its bytes ended inside the stream's code tables.
+const trialWork = (params) => {
+  const unpacked = String(params.get('unpacked') ?? '');
+  return unpacked === '' ? ' The trial ran out of bytes before anything unpacked, so there is no start to show.' : ` Unpacked, it begins "${unpacked}".`;
 };
 
 // Why the files of the core or of a plugin were not compared with wordpress.org.
@@ -568,11 +572,11 @@ const FINDING_TEXT = new Map([
   ['db.encoded_compressed', (params) => (
     `${encodedRow(params)} holds base64 text that decodes to zlib-compressed data, the way PHP's gzcompress packs it. `
     + 'The scanner unpacked only its first bytes to tell what it is, so what it holds was not checked. '
-    + `Look for the code that reads it back.${shownWork(params)}`
+    + `Look for the code that reads it back.${shownWork(params)}${trialWork(params)}`
   )],
   ['db.compressed_not_checked', (params) => (
     `In this copy, too many base64 runs start like zlib data (${formatCount(params.get('trials') ?? 0)} were tried), `
-    + 'so the scanner stopped trying them, and from then on it did not look for zlib data in this dump.'
+    + `so the scanner stopped trying them, and from then on it did not look for zlib data in this dump. The first one it did not try starts ${placeInDump(params)}.`
   )],
   ['db.snippet_rows', () => 'The database stores code snippets, which run as PHP on the site. Read every one before you run the copy.'],
   ['db.snippet_plugin_active', (params) => {

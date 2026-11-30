@@ -10,12 +10,15 @@ import { ADVISORY_TEXT, EXPORT_TEXT, LIST_TEXT, placeOf } from './messages.js';
 import { SEVERITIES } from './rules.js';
 
 const MASK = '***';
+// The mark excerpt.js and database.js put where they cut a text short.
+const CUT_MARK = '…';
 const LOCAL_PART_CHARACTER = /[A-Za-z0-9._%+-]/;
 const DOMAIN_CHARACTER = /[A-Za-z0-9.-]/;
 const JSON_INDENT = 2;
 
 // "john.smith@example.com" becomes "j***@example.com". Walks out from each "@", so a text built
-// to make a search run long costs one pass.
+// to make a search run long costs one pass. A domain cut by the page's CUT_MARK (a quote or the
+// bytes a finding shows end there) counts though its dot was cut off.
 export const maskEmails = (text) => {
   const pieces = [];
   let copiedUntil = 0;
@@ -24,7 +27,8 @@ export const maskEmails = (text) => {
     while (start > copiedUntil && LOCAL_PART_CHARACTER.test(text[start - 1])) start -= 1;
     let end = at + 1;
     while (end < text.length && DOMAIN_CHARACTER.test(text[end])) end += 1;
-    const isAddress = start < at && text.slice(at + 1, end).includes('.');
+    const isCut = end > at + 1 && text[end] === CUT_MARK;
+    const isAddress = start < at && (isCut || text.slice(at + 1, end).includes('.'));
     if (!isAddress) continue;
     pieces.push(text.slice(copiedUntil, start + 1), MASK, text.slice(at, end));
     copiedUntil = end;

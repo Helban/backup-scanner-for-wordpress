@@ -179,16 +179,20 @@ const encodedRow = (params) => {
   return table === '' ? 'W jednym z wierszy bazy' : `W wierszu tabeli ${table}`;
 };
 
-// What such a finding was told by, so that a reader can check it against the row: where the run
-// starts in the dump, its first decoded bytes and, for zlib, the start of what the trial unpacked
-// (database.js shownBytes writes any byte that is not printable ASCII as \xNN).
-const shownWork = (params) => {
-  const unpacked = String(params.get('unpacked') ?? '');
-  const trial = unpacked === '' ? '' : ` Rozpakowane dane zaczynają się od „${unpacked}”.`;
-  const decoded = String(params.get('decoded') ?? '');
+// What a reader needs to find such a row and check it (database.js noteEncodedFile): where the
+// letters start in the dump, and their first decoded bytes, any byte that is not printable ASCII
+// written as \xNN and "…" when more follow. Each rule names the first such row of a dump only.
+const placeInDump = (params) => {
   const offset = params.get('offset') ?? 0;
-  const where = offset === 0 ? 'na samym początku zrzutu' : `${formatCount(offset)} B od początku zrzutu`;
-  return ` Base64 zaczyna się ${where}, a pierwsze bajty po zdekodowaniu to „${decoded}”.${trial}`;
+  return offset === 0 ? 'w pierwszym bajcie zrzutu' : `${formatCount(offset)} B od początku zrzutu`;
+};
+const shownWork = (params) => (
+  ` Pierwszy taki ciąg base64 zaczyna się ${placeInDump(params)}, a pierwsze bajty po zdekodowaniu to „${String(params.get('decoded') ?? '')}”.`
+);
+// What the zlib trial unpacked; nothing when its bytes ended inside the stream's code tables.
+const trialWork = (params) => {
+  const unpacked = String(params.get('unpacked') ?? '');
+  return unpacked === '' ? ' Próbne rozpakowanie nie dało ani jednego bajtu, bo zabrakło mu danych, więc nie ma czego pokazać.' : ` Rozpakowane dane zaczynają się od „${unpacked}”.`;
 };
 
 // Why the files of the core or of a plugin were not compared with wordpress.org. The same
@@ -565,11 +569,11 @@ const FINDING_TEXT = new Map([
   ['db.encoded_compressed', (params) => (
     `${encodedRow(params)} leży tekst base64, a po zdekodowaniu wychodzą z niego dane spakowane w formacie zlib, `
     + 'tak jak pakuje je funkcja gzcompress w PHP. Skaner rozpakował tylko początek, żeby rozpoznać format, '
-    + `więc zawartości nie sprawdził. Poszukaj kodu, który go odczytuje.${shownWork(params)}`
+    + `więc zawartości nie sprawdził. Poszukaj kodu, który go odczytuje.${shownWork(params)}${trialWork(params)}`
   )],
   ['db.compressed_not_checked', (params) => (
     `W tej kopii jest za dużo ciągów base64, które zaczynają się jak dane zlib (prób: ${formatCount(params.get('trials') ?? 0)}). `
-    + 'Skaner przestał je sprawdzać i od tego miejsca nie szukał danych zlib w tym zrzucie.'
+    + `Skaner przestał je sprawdzać i od tego miejsca nie szukał danych zlib w tym zrzucie. Pierwszy niesprawdzony ciąg zaczyna się ${placeInDump(params)}.`
   )],
   ['db.snippet_rows', () => 'W bazie są zapisane snippety kodu, które strona wykonuje jako PHP. Przeczytaj każdy, zanim uruchomisz kopię.'],
   ['db.snippet_plugin_active', (params) => {

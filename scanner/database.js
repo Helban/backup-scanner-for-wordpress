@@ -31,7 +31,7 @@ import { LONGEST_INSTRUCTION, findInstruction } from './text-rules.js';
 import { OPTION_RUN_LETTERS, createOptionRowReader } from './option-rows.js';
 import { candidatesOf, createKeyBook } from './option-names.js';
 import { CLAIM_FILE_LIMIT_BYTES, CLAIM_SEARCH_TIME_MS, NAME_KEY_LENGTH, findUnclaimedKeys, holdsCode } from './unclaimed-options.js';
-import { asUtf8, excerptAround } from './excerpt.js';
+import { CUT_MARK, asUtf8, excerptLeadingTo } from './excerpt.js';
 
 // Every match is judged with this many characters after it and LOOKBEHIND before it. The tail
 // of one piece is carried into the next, so a match cut in two by the stream is still seen,
@@ -121,14 +121,15 @@ const ZLIB_HEADER_BYTES = 2;
 // Deflate read in a trial, and the checksum of a stream that ends inside them.
 const TRIAL_INPUT_BYTES = 64;
 const ADLER_BYTES = 4;
-// A finding about a file kept as base64 shows its work, so that a reader can dismiss a false one
-// at a glance: where the run starts in the dump, the row around it, the first bytes it decodes to
-// and, for zlib, the first bytes the trial unpacked. Bytes are shown as printable ASCII, any
-// other byte (the backslash too, so the text reads one way) as \xNN.
+// A finding about a file kept as base64 shows its work, so that a reader can find the row and
+// check it: where the letters it judged start in the dump, the row up to them, the first bytes
+// they decode to and, for zlib, the first bytes the trial unpacked, with "…" when there are more.
+// Bytes are shown as printable ASCII, any other byte as \xNN, and so are the backslash and the
+// double quote, so the text reads one way and cannot close the sentence's quote.
 const SHOWN_BYTES = 32;
 const PRINTABLE_FIRST = 0x20;
 const PRINTABLE_END = 0x7f;
-const BACKSLASH_BYTE = 0x5c;
+const ESCAPED_PRINTABLE = new Set([0x5c, 0x22]);
 
 // mysqldump's .sql, the same packed with gzip, and the database file of UpdraftPlus,
 // backup_<date>-<site>-db.gz (-db1.gz and on for further databases; its backup.php).
@@ -479,17 +480,29 @@ const noteEncodedFile = (reading, runStart, head) => {
   }
   if (file === null || reading.found.encodedFiles.has(file.rule)) return;
   const { rule, ...params } = file;
+  const letterAt = firstLetterOf(reading.text, head);
   reading.found.encodedFiles.set(rule, {
     ...params,
     table: tableOfLine(reading, lineStartOf(reading.text, runStart)),
-    offset: reading.textStart + runStart,
-    excerpt: excerptAround(reading.text, runStart),
-    decoded: shownBytes(bytesOf(decoded.slice(0, SHOWN_BYTES))),
+    offset: reading.textStart + letterAt,
+    excerpt: excerptLeadingTo(reading.text, letterAt),
+    decoded: shownHead(bytesOf(decoded.slice(0, SHOWN_BYTES + 1))),
   });
 };
 
+// Where the letters of a head begin, behind the escaped line breaks a run may open with: the
+// place a reader finds the decoded bytes at.
+const firstLetterOf = (text, head) => {
+  let at = head.start;
+  while (at < head.end && IS_BASE64_LETTER[text.charCodeAt(at)] !== 1) at += Math.max(1, escapeLength(text, at));
+  return at;
+};
+
+// The first SHOWN_BYTES of `bytes`, with CUT_MARK when more follow.
+const shownHead = (bytes) => `${shownBytes(bytes.subarray(0, SHOWN_BYTES))}${bytes.length > SHOWN_BYTES ? CUT_MARK : ''}`;
+
 const shownBytes = (bytes) => Array.from(bytes, (byte) => (
-  byte >= PRINTABLE_FIRST && byte < PRINTABLE_END && byte !== BACKSLASH_BYTE
+  byte >= PRINTABLE_FIRST && byte < PRINTABLE_END && !ESCAPED_PRINTABLE.has(byte)
     ? String.fromCharCode(byte)
     : `\\x${byte.toString(16).padStart(2, '0')}`
 )).join('');
@@ -575,8 +588,8 @@ const isZlibCandidate = (decoded, found) => (
 const zlibFileIn = (decoded, trialsSpent) => {
   if (trialsSpent === ZLIB_TRIAL_BUDGET) return { rule: ZLIB_UNCHECKED_RULE, trials: ZLIB_TRIAL_BUDGET };
   const stream = bytesOf(decoded).subarray(ZLIB_HEADER_BYTES, ZLIB_HEADER_BYTES + TRIAL_INPUT_BYTES + ADLER_BYTES);
-  const unpacked = unpackZlibHead(stream, SHOWN_BYTES);
-  return unpacked === null ? null : { rule: ZLIB_RULE, unpacked: shownBytes(unpacked) };
+  const unpacked = unpackZlibHead(stream, SHOWN_BYTES + 1);
+  return unpacked === null ? null : { rule: ZLIB_RULE, unpacked: shownHead(unpacked) };
 };
 
 const createTrialBudget = () => ({ spent: 0 });

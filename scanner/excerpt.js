@@ -6,7 +6,7 @@
 
 const BEFORE_CHARACTERS = 60;
 const EXCERPT_CHARACTERS = 200;
-const CUT_MARK = '…';
+export const CUT_MARK = '…';
 
 // `source` is the file with one character per byte (as the engine decodes it), `at` an offset into it. Packed
 // code is often one line of many kilobytes, so the excerpt is a window around the place and
@@ -17,6 +17,18 @@ export const excerptAround = (source, at) => {
   const from = Math.max(lineStart, at - BEFORE_CHARACTERS);
   const to = Math.min(lineEnd, from + EXCERPT_CHARACTERS);
   return `${from > lineStart ? CUT_MARK : ''}${asUtf8(source.slice(from, to)).trim()}${to < lineEnd ? CUT_MARK : ''}`;
+};
+
+// The text that leads up to `at` on its line, and the first characters of the base64 run that
+// starts there: the row a finding in a dump points at and the start of what it found. The rest of
+// the row is left out, since what follows a run in a row (a login, an address, a password hash)
+// is not the finding's. A judged run holds at least 32 letters, so more of it always follows the
+// quote. A line starts behind "\n" or "\r".
+const LEADING_RUN_CHARACTERS = 16;
+export const excerptLeadingTo = (source, at) => {
+  const lineStart = Math.max(source.lastIndexOf('\n', at - 1), source.lastIndexOf('\r', at - 1)) + 1;
+  const from = Math.max(lineStart, at - BEFORE_CHARACTERS);
+  return `${from > lineStart ? CUT_MARK : ''}${asUtf8(source.slice(from, at + LEADING_RUN_CHARACTERS)).trim()}${CUT_MARK}`;
 };
 
 // `line` counts from 1 and a line ends at "\n", "\r\n" or a lone "\r", the way the settings

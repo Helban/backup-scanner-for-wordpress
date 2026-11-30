@@ -7,7 +7,8 @@ import zlib
 import pytest
 
 from samples import (
-    DUMP_ENCODED_ARCHIVE, DUMP_ENCODED_CODE, DUMP_ENCODED_PROGRAM, DUMP_ENCODED_PROGRAM_IN_JSON, DUMP_EVAL, DUMP_ROWS,
+    DUMP_ENCODED_ARCHIVE, DUMP_ENCODED_CODE, DUMP_ENCODED_PROGRAM, DUMP_ENCODED_PROGRAM_IN_JSON, DUMP_ENCODED_PROGRAM_IN_MAIL,
+    DUMP_EVAL, DUMP_ROWS,
     BLANKS_PAST_THE_HEAD, CLAIMED_NAME, LONG_OPTION_LETTERS, OPAQUE_LETTERS, OPTION_COLUMNS_INSERT, OPTION_RUN_LETTERS,
     ROW_PHP_TEXT, ROW_PROGRAM_TEXT, SAMPLES_BY_NAME, UNCLAIMED_NAME,
     ZLIB_BUDGET, dump_kept_as_base64, gzip_members, in_lines, letters, option_row, site_with_database,
@@ -124,21 +125,21 @@ PATTERNS += (
     + "','no'),(6,'short_one','" + OPAQUE_LETTERS[:500].decode() + "','no');\n"
 )
 DUMP = FILLER + PATTERNS + FILLER
-# Where each file's run starts in the dump: the program's at the escaped line break before its
-# first line, the PHP's at its first letter.
-PROGRAM_AT = DUMP.index("\\r\\nTVqQ")
+# Where each file's letters start in the dump: the program's behind the escaped line break its
+# run opens with, the PHP's at the run's start.
+PROGRAM_AT = DUMP.index("TVqQ")
 CODE_AT = DUMP.index(ROW_PHP_TEXT.decode())
 EXPECTED = {
     "encodedFiles": {
         "db.encoded_program": {
             "what": "windows_program", "table": "wp_options", "offset": PROGRAM_AT,
-            # 60 characters before the run and 200 in all, the row's line going on both sides.
-            "excerpt": "…" + DUMP[PROGRAM_AT - 60:PROGRAM_AT + 140].strip() + "…",
-            "decoded": "MZ\\x90" + "\\x00" * 29,
+            # Up to 60 characters before the letters and 16 of them, the line going on both sides.
+            "excerpt": "…" + DUMP[PROGRAM_AT - 60:PROGRAM_AT + 16].strip() + "…",
+            "decoded": "MZ\\x90" + "\\x00" * 29 + "…",
         },
         "db.encoded_code": {
-            "table": "wp_postmeta", "offset": CODE_AT, "excerpt": "(8,1,'_sample','" + ROW_PHP_TEXT.decode() + "');",
-            "decoded": "<?php\\x0a// inert, a sample kept in",
+            "table": "wp_postmeta", "offset": CODE_AT, "excerpt": "(8,1,'_sample','" + ROW_PHP_TEXT.decode()[:16] + "…",
+            "decoded": "<?php\\x0a// inert, a sample kept in…",
         },
     },
     "evalOfDecoded": True,
@@ -247,7 +248,30 @@ def test_a_zlib_finding_shows_its_work(scan):
 
 
 def test_a_zlib_finding_shows_only_the_head_of_what_it_unpacked(scan):
-    assert zlib_finding(scan, LONG_LOADER)["unpacked"] == LONG_LOADER[:32].decode()
+    assert zlib_finding(scan, LONG_LOADER)["unpacked"] == LONG_LOADER[:32].decode() + "…"
+
+
+def encoded_params(scan, dump: bytes, rule: str) -> dict:
+    [shown] = [entry["params"] for entry in findings_of(scan(site_with_database(dump)()), rule)]
+    return shown
+
+
+def test_a_file_behind_a_mail_header_is_shown_where_its_letters_start(scan):
+    """The run starts in the header line; the program is judged in the head behind the blank line,
+    and the place, the quote and the bytes all belong to that head."""
+    shown = encoded_params(scan, DUMP_ENCODED_PROGRAM_IN_MAIL, "db.encoded_program")
+    assert shown["offset"] == DUMP_ENCODED_PROGRAM_IN_MAIL.index(b"TVqQ")
+    assert shown["excerpt"].startswith("…") and shown["excerpt"].endswith("filename=setup.exe\\r\\n\\r\\nTVqQAAAAAAAAAAAA…")
+    assert shown["decoded"].startswith("MZ\\x90")
+
+
+def test_escaped_line_breaks_before_the_letters_are_not_the_place(scan):
+    """A run may open with escaped line breaks; the place is the first letter, and the quote holds it."""
+    letters = base64.b64encode(b"<?php echo 'inert';" + b" " * 40)
+    dump = b"INSERT INTO `wp_options` VALUES (4,'k','" + b"\\n" * 400 + letters + b"','no');\n"
+    shown = encoded_params(scan, dump, "db.encoded_code")
+    assert shown["offset"] == dump.index(letters)
+    assert shown["excerpt"] == "…" + "\\n" * 30 + letters[:16].decode() + "…"
 
 
 def test_the_offset_of_a_packed_dump_counts_its_text_unpacked(scan):
@@ -258,28 +282,48 @@ def test_the_offset_of_a_packed_dump_counts_its_text_unpacked(scan):
     assert packed == plain
 
 
+def test_a_lone_carriage_return_ends_the_quoted_line(scan):
+    letters = base64.b64encode(b"<?php echo 'inert';" + b" " * 40)
+    row = b"INSERT INTO `wp_options` VALUES (4,'k','"
+    dump = b"INSERT INTO `wp_posts` VALUES (1,'x');\r" + row + letters + b"','no');\n"
+    assert encoded_params(scan, dump, "db.encoded_code")["excerpt"] == row.decode() + letters[:16].decode() + "…"
+
+
 def test_bytes_outside_printable_ascii_are_shown_as_hex(scan):
-    """A space and a tilde stay, the byte under the space, DEL and the backslash become \\xNN."""
-    php = b"<?php ~\x7f\\ \x1f//" + b"a" * 40
+    """A space and a tilde stay; the byte under the space, DEL, the backslash and the double quote,
+    which would close the sentence's quote, become \\xNN; "…" says more bytes follow."""
+    php = b"<?php ~\x7f\\ \x1f\"//" + b"a" * 40
     dump = b"INSERT INTO `wp_postmeta` VALUES (41,7,'_sample_payload','" + base64.b64encode(php) + b"');\n"
-    [shown] = [entry["params"] for entry in findings_of(scan(site_with_database(dump)()), "db.encoded_code")]
-    assert shown["decoded"] == "<?php ~\\x7f\\x5c \\x1f//" + "a" * (32 - 13)
+    shown = encoded_params(scan, dump, "db.encoded_code")
+    assert shown["decoded"] == "<?php ~\\x7f\\x5c \\x1f\\x22//" + "a" * (32 - 14) + "…"
 
 
-SENTENCE_WITH_WORK = """async (language) => {
+# Each sentence about a file kept as base64 says where the first such row of the dump starts and
+# what it decodes to; the zlib one also what its trial unpacked, or that it unpacked nothing.
+SENTENCES_WITH_WORK = """async ([language, offset, unpacked]) => {
   const { describeFinding } = await import(`/scanner/messages-${language}.js`);
-  const params = new Map(Object.entries({ table: 'wp_options', offset: 1234, decoded: 'x\\\\xda', unpacked: '<?php eval(' }));
-  return describeFinding({ rule: 'db.encoded_compressed', params });
+  const params = new Map(Object.entries({ table: 'wp_options', what: 'zip', offset, decoded: 'x\\\\xda', unpacked, trials: 1024 }));
+  const rules = ['db.encoded_program', 'db.encoded_code', 'db.encoded_archive', 'db.encoded_compressed', 'db.compressed_not_checked'];
+  return Object.fromEntries(rules.map((rule) => [rule, describeFinding({ rule, params })]));
 }"""
+PLACES = {"en": ("1,234 bytes into the dump", "at the first byte of the dump"), "pl": ("1234 B od początku zrzutu", "w pierwszym bajcie zrzutu")}
+TRIALS = {"en": ('Unpacked, it begins "<?php eval(".', "The trial ran out of bytes before anything unpacked"),
+          "pl": ("Rozpakowane dane zaczynają się od „<?php eval(”.", "Próbne rozpakowanie nie dało ani jednego bajtu")}
 
 
-@pytest.mark.parametrize(("language", "place"), [("en", "1,234 bytes into the dump"), ("pl", "1234 B od początku zrzutu")])
-def test_the_sentence_says_where_and_what(language, place, page, site_url):
+@pytest.mark.parametrize("language", ["en", "pl"])
+def test_every_base64_sentence_says_where_and_what(language, page, site_url):
     page.goto(site_url)
-    sentence = page.evaluate(SENTENCE_WITH_WORK, language)
-    assert place in sentence
-    assert "x\\xda" in sentence
-    assert "<?php eval(" in sentence
+    place, first_byte = PLACES[language]
+    unpacked, nothing = TRIALS[language]
+    sentences = page.evaluate(SENTENCES_WITH_WORK, [language, 1234, "<?php eval("])
+    assert all(place in sentence for sentence in sentences.values()), sentences
+    shown = [rule for rule, sentence in sentences.items() if "x\\xda" in sentence]
+    assert shown == ["db.encoded_program", "db.encoded_code", "db.encoded_archive", "db.encoded_compressed"]
+    assert [rule for rule, sentence in sentences.items() if unpacked in sentence] == ["db.encoded_compressed"]
+    at_start = page.evaluate(SENTENCES_WITH_WORK, [language, 0, ""])
+    assert all(first_byte in sentence for sentence in at_start.values()), at_start
+    assert [rule for rule, sentence in at_start.items() if nothing in sentence] == ["db.encoded_compressed"]
 
 
 # A copy can hold any number of dumps: each one full of runs that cost a trial must not get a

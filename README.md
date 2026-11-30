@@ -90,7 +90,9 @@ and fails if the marker shows up in any request
   plugins are in the copy and whether a file names its options, which need the copy; the report
   says so. A copy that holds no code of a plugin, a theme or WordPress itself where WordPress keeps
   it, such as a backup of the database alone, gets a "Not checked" line about such options instead.
-  ([details](docs/rules.md#the-database))
+  A finding about a file kept as base64 gives the place its run starts in the dump and quotes the
+  row around it. It also shows the first bytes the run decodes to, and for zlib what the trial
+  unpacked, so a false one is easy to dismiss. ([details](docs/rules.md#the-database))
 - Files from attacks described in public, matched by SHA-256 (`scanner/indicators.js`). The
   zip the original attack was sent in is on the list too, found in the copy or as the file you
   drop on the page. ([details](docs/rules.md#known-attacks))
@@ -250,8 +252,8 @@ every one of those tests on the untouched scanner and stops if any fails there: 
 fails anyway would make every mutation it guards look caught.
 
 `SCANNER_BROWSER=firefox` or `webkit` runs the same suite there. Measured on 2026-11-30 with
-Chromium 151, Firefox 153 and WebKit 26.5: 848 tests pass in all three (the one live test is
-off by default), and 983 of 983 mutations are caught. The same suite can be pointed at a site
+Chromium 151, Firefox 153 and WebKit 26.5: 854 tests pass in all three (the one live test is
+off by default), and 995 of 995 mutations are caught. The same suite can be pointed at a site
 that carries the scanner, with that site's own header rules (`SCANNER_SITE_ROOT`,
 `SCANNER_PAGE_PATH` and `SCANNER_SERVED`, described in `tests/serve.py`); the pages at
 helban.dev are tested that way before a release. The tests never reach wordpress.org or

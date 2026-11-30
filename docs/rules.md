@@ -785,6 +785,17 @@ front, the table part counts. A line of any other statement (`UPDATE`, `CREATE`,
 no table, and neither does a name that is not letters, digits, `_` and `$`, up to 64 of them. SQL
 quoted inside a row is not a statement.
 
+Each of these findings shows its work, so that a false one can be told at a glance. The place
+where the run starts is given in bytes from the start of the dump (a `.sql.gz` counts as
+unpacked, where an editor finds the place), and the row's line is quoted around it: up to 60
+characters before the place and at most 200 in all, as a line of PHP is quoted. The finding also
+shows the first 32 bytes the run decodes to, and a zlib finding the first 32 bytes its trial
+unpacked. A password hash that passed the trial unpacks to bytes that mean nothing; a loader
+unpacks to its code. Printable ASCII is shown as it is, any other byte, the backslash too, as
+`\xNN`. The "Not checked" line of a spent trial budget quotes the first row it did not try. The
+quote is the copy's own text, so the exported report masks e-mail addresses in it by default, as
+it does everywhere.
+
 A long base64 text alone is not a finding, and that is narrow on purpose. The dumps of the test
 copies (five sites, one of them packed three ways) gave none of these findings, and a row
 planted in each of them was found (2026-11-21; the zlib finding and a planted zlib row,

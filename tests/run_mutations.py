@@ -141,7 +141,8 @@ CONFIG_RULES = "scanner/config-rules.js"
 DATABASE = "scanner/database.js"
 GUNZIP = "scanner/gunzip.js"
 TABLE_TEST = "test_database.py::test_a_file_kept_as_base64_is_named_with_its_table"
-CUT_TEST = "test_database.py::test_a_dump_cut_anywhere_reads_the_same"
+DATABASE_TEST = "test_database.py::"
+CUT_TEST = DATABASE_TEST + "test_a_dump_cut_anywhere_reads_the_same"
 NO_TABLE_TEST = "test_database.py::test_a_row_outside_an_insert_names_no_table"
 # A file kept in a row as base64 text (database.js findEncodedFiles).
 ENCODED_ROW_MUTATIONS: list[Mutation] = [
@@ -164,7 +165,7 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
     ),
     Mutation(
         "zlib kept as base64 in a row not told", DATABASE,
-        "return unpacksAsZlib(stream) ? { rule: ZLIB_RULE } : null;", "return null;",
+        "return unpacked === null ? null : { rule: ZLIB_RULE, unpacked: shownBytes(unpacked) };", "return null;",
         (sample("database_encoded_compressed_default"),),
     ),
     *(
@@ -175,7 +176,7 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
     Mutation("any second byte taken for a level byte", DATABASE, "ZLIB_LEVEL_BYTES.has(decoded.charCodeAt(1))", "true", (sample("database_compressed_lookalikes"),)),
     Mutation(
         "bytes behind a zlib header not unpacked", DATABASE,
-        "return unpacksAsZlib(stream) ? { rule: ZLIB_RULE } : null;", "return { rule: ZLIB_RULE };",
+        "return unpacked === null ? null : { rule: ZLIB_RULE, unpacked: shownBytes(unpacked) };", "return { rule: ZLIB_RULE, unpacked: '' };",
         (sample("database_compressed_lookalikes"),),
     ),
     Mutation(
@@ -224,12 +225,62 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
         (sample("database_encoded_compressed_broken_past_trial"),),
     ),
     Mutation(
-        "a stream that unpacks to its end refused", GUNZIP, "return trial.finish().state !== 'damaged';",
-        "return trial.finish().state === 'too_large';", (sample("database_encoded_compressed_default"), sample("database_encoded_compressed_stored_block")),
+        "a stream that unpacks to its end refused", GUNZIP, "return trial.finish().state === 'damaged' ? null : head.subarray(0, filled);",
+        "return trial.finish().state !== 'too_large' ? null : head.subarray(0, filled);",
+        (sample("database_encoded_compressed_default"), sample("database_encoded_compressed_stored_block")),
     ),
     Mutation(
-        "a whole stream with nothing behind it refused", GUNZIP, "return trial.finish().state !== 'damaged';",
-        "return trial.finish().state === 'truncated';", (sample("database_encoded_compressed_short"),),
+        "a whole stream with nothing behind it refused", GUNZIP, "return trial.finish().state === 'damaged' ? null : head.subarray(0, filled);",
+        "return trial.finish().state !== 'truncated' ? null : head.subarray(0, filled);", (sample("database_encoded_compressed_short"),),
+    ),
+    Mutation(
+        "the trial's head not kept", GUNZIP, "    head.set(view.subarray(0, taken), filled);\n", "",
+        (DATABASE_TEST + "test_a_zlib_finding_shows_its_work",),
+    ),
+    Mutation(
+        "the trial's head kept past its size", GUNZIP, "const taken = Math.min(view.length, headBytes - filled);", "const taken = view.length;",
+        (DATABASE_TEST + "test_a_zlib_finding_shows_only_the_head_of_what_it_unpacked",),
+    ),
+    Mutation(
+        "the place counted in the piece, not the dump", DATABASE, "offset: reading.textStart + runStart,", "offset: runStart,",
+        (CUT_TEST,),
+    ),
+    Mutation(
+        "the carried text's place not moved on", DATABASE, "    carryStart += keepFrom;\n", "",
+        (CUT_TEST,),
+    ),
+    Mutation(
+        "the row around a run not quoted", DATABASE, "excerpt: excerptAround(reading.text, runStart),", "excerpt: '',",
+        (CUT_TEST, DATABASE_TEST + "test_a_spent_zlib_budget_names_the_trials_it_took"),
+    ),
+    Mutation(
+        "fewer decoded bytes shown", DATABASE, "const SHOWN_BYTES = 32;", "const SHOWN_BYTES = 16;",
+        (CUT_TEST,),
+    ),
+    Mutation(
+        "what the trial unpacked not shown", DATABASE, "{ rule: ZLIB_RULE, unpacked: shownBytes(unpacked) }", "{ rule: ZLIB_RULE }",
+        (DATABASE_TEST + "test_a_zlib_finding_shows_its_work",),
+    ),
+    Mutation(
+        "a space shown as hex", DATABASE, "byte >= PRINTABLE_FIRST && byte < PRINTABLE_END", "byte > PRINTABLE_FIRST && byte < PRINTABLE_END",
+        (DATABASE_TEST + "test_bytes_outside_printable_ascii_are_shown_as_hex",),
+    ),
+    Mutation(
+        "DEL shown as it is", DATABASE, "byte >= PRINTABLE_FIRST && byte < PRINTABLE_END", "byte >= PRINTABLE_FIRST && byte <= PRINTABLE_END",
+        (DATABASE_TEST + "test_bytes_outside_printable_ascii_are_shown_as_hex",),
+    ),
+    Mutation(
+        "a backslash shown as it is", DATABASE, " && byte !== BACKSLASH_BYTE", "",
+        (DATABASE_TEST + "test_bytes_outside_printable_ascii_are_shown_as_hex",),
+    ),
+    Mutation(
+        "the English sentence keeps the work to itself", "scanner/messages-en.js", "    + `Look for the code that reads it back.${shownWork(params)}`", "    + 'Look for the code that reads it back.'",
+        (DATABASE_TEST + "test_the_sentence_says_where_and_what",),
+    ),
+    Mutation(
+        "the Polish sentence keeps the work to itself", "scanner/messages-pl.js", "    + `więc zawartości nie sprawdził. Poszukaj kodu, który go odczytuje.${shownWork(params)}`",
+        "    + 'więc zawartości nie sprawdził. Poszukaj kodu, który go odczytuje.'",
+        (DATABASE_TEST + "test_the_sentence_says_where_and_what",),
     ),
     Mutation(
         "zlib's checksum not compared", GUNZIP, "    if (adler !== memberChecksum) {\n", "    if (false) {\n",
@@ -1618,7 +1669,6 @@ UNCLAIMED_OPTIONS = "scanner/unclaimed-options.js"
 OPTION_TABLES = "scanner/option-tables.js"
 OPTION_ROW_LEXER = "scanner/option-row-lexer.js"
 OPTION_NAMES = "scanner/option-names.js"
-DATABASE_TEST = "test_database.py::"
 # An options row holding a long base64 run whose name no text file of the copy mentions.
 UNCLAIMED_OPTION_MUTATIONS: list[Mutation] = [
     Mutation("unclaimed options never reported", DATABASE, "  if (keys.length === 0) return;", "  return;", (sample("database_unclaimed_option"),)),

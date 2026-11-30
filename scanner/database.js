@@ -24,14 +24,14 @@
 import { ENCODED_MIN_LENGTH } from './code-rules.js';
 import { withoutWww } from './config-rules.js';
 import { DAMAGED, PROGRESS_INTERVAL_MS, streamWholeFile } from './entries.js';
-import { createGunzip, unpacksAsZlib } from './gunzip.js';
+import { createGunzip, unpackZlibHead } from './gunzip.js';
 import { bytesOf, decodeBase64, packedFileIn } from './php-rules.js';
 import { holdsPhpOpenTag } from './signatures.js';
 import { LONGEST_INSTRUCTION, findInstruction } from './text-rules.js';
 import { OPTION_RUN_LETTERS, createOptionRowReader } from './option-rows.js';
 import { candidatesOf, createKeyBook } from './option-names.js';
 import { CLAIM_FILE_LIMIT_BYTES, CLAIM_SEARCH_TIME_MS, NAME_KEY_LENGTH, findUnclaimedKeys, holdsCode } from './unclaimed-options.js';
-import { asUtf8 } from './excerpt.js';
+import { asUtf8, excerptAround } from './excerpt.js';
 
 // Every match is judged with this many characters after it and LOOKBEHIND before it. The tail
 // of one piece is carried into the next, so a match cut in two by the stream is still seen,
@@ -121,6 +121,14 @@ const ZLIB_HEADER_BYTES = 2;
 // Deflate read in a trial, and the checksum of a stream that ends inside them.
 const TRIAL_INPUT_BYTES = 64;
 const ADLER_BYTES = 4;
+// A finding about a file kept as base64 shows its work, so that a reader can dismiss a false one
+// at a glance: where the run starts in the dump, the row around it, the first bytes it decodes to
+// and, for zlib, the first bytes the trial unpacked. Bytes are shown as printable ASCII, any
+// other byte (the backslash too, so the text reads one way) as \xNN.
+const SHOWN_BYTES = 32;
+const PRINTABLE_FIRST = 0x20;
+const PRINTABLE_END = 0x7f;
+const BACKSLASH_BYTE = 0x5c;
 
 // mysqldump's .sql, the same packed with gzip, and the database file of UpdraftPlus,
 // backup_<date>-<site>-db.gz (-db1.gz and on for further databases; its backup.php).
@@ -306,6 +314,9 @@ export const createDumpReader = (zlibTrials = createTrialBudget(), optionKeys = 
   // Takes every character once, before it is joined to the carried tail.
   const optionRows = createOptionRowReader(optionKeys);
   let carry = '';
+  // Where `carry` starts in the dump's text, counted in characters, one per byte of the dump as
+  // unpacked.
+  let carryStart = 0;
   // How many characters at the start of `carry` were judged already (they are only there to
   // be looked back at).
   let judged = 0;
@@ -332,12 +343,13 @@ export const createDumpReader = (zlibTrials = createTrialBudget(), optionKeys = 
     findScripts(lower, span, found);
     findSiteAddress(lower, span, found);
     // Base64 is case-sensitive, so the runs are read from the text as it is.
-    lineTable = findEncodedFiles({ text, span, found, lineTable });
+    lineTable = findEncodedFiles({ text, span, found, lineTable, textStart: carryStart });
     activeList = findActiveList(text, span, found) ?? activeList;
     found.instruction ??= findInstruction(lower.slice(span.from, span.until + LONGEST_INSTRUCTION));
     const keepFrom = Math.max(0, span.until - LOOKBEHIND);
     judged = span.until - keepFrom;
     carry = text.slice(keepFrom);
+    carryStart += keepFrom;
   };
 
   return {
@@ -467,8 +479,20 @@ const noteEncodedFile = (reading, runStart, head) => {
   }
   if (file === null || reading.found.encodedFiles.has(file.rule)) return;
   const { rule, ...params } = file;
-  reading.found.encodedFiles.set(rule, { ...params, table: tableOfLine(reading, lineStartOf(reading.text, runStart)) });
+  reading.found.encodedFiles.set(rule, {
+    ...params,
+    table: tableOfLine(reading, lineStartOf(reading.text, runStart)),
+    offset: reading.textStart + runStart,
+    excerpt: excerptAround(reading.text, runStart),
+    decoded: shownBytes(bytesOf(decoded.slice(0, SHOWN_BYTES))),
+  });
 };
+
+const shownBytes = (bytes) => Array.from(bytes, (byte) => (
+  byte >= PRINTABLE_FIRST && byte < PRINTABLE_END && byte !== BACKSLASH_BYTE
+    ? String.fromCharCode(byte)
+    : `\\x${byte.toString(16).padStart(2, '0')}`
+)).join('');
 
 // A run starts at a letter or an escape that does not go on from a run before it.
 const startsRun = (text, at) => {
@@ -551,7 +575,8 @@ const isZlibCandidate = (decoded, found) => (
 const zlibFileIn = (decoded, trialsSpent) => {
   if (trialsSpent === ZLIB_TRIAL_BUDGET) return { rule: ZLIB_UNCHECKED_RULE, trials: ZLIB_TRIAL_BUDGET };
   const stream = bytesOf(decoded).subarray(ZLIB_HEADER_BYTES, ZLIB_HEADER_BYTES + TRIAL_INPUT_BYTES + ADLER_BYTES);
-  return unpacksAsZlib(stream) ? { rule: ZLIB_RULE } : null;
+  const unpacked = unpackZlibHead(stream, SHOWN_BYTES);
+  return unpacked === null ? null : { rule: ZLIB_RULE, unpacked: shownBytes(unpacked) };
 };
 
 const createTrialBudget = () => ({ spent: 0 });

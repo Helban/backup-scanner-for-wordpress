@@ -179,6 +179,18 @@ const encodedRow = (params) => {
   return table === '' ? 'W jednym z wierszy bazy' : `W wierszu tabeli ${table}`;
 };
 
+// What such a finding was told by, so that a reader can check it against the row: where the run
+// starts in the dump, its first decoded bytes and, for zlib, the start of what the trial unpacked
+// (database.js shownBytes writes any byte that is not printable ASCII as \xNN).
+const shownWork = (params) => {
+  const unpacked = String(params.get('unpacked') ?? '');
+  const trial = unpacked === '' ? '' : ` Rozpakowane dane zaczynają się od „${unpacked}”.`;
+  const decoded = String(params.get('decoded') ?? '');
+  const offset = params.get('offset') ?? 0;
+  const where = offset === 0 ? 'na samym początku zrzutu' : `${formatCount(offset)} B od początku zrzutu`;
+  return ` Base64 zaczyna się ${where}, a pierwsze bajty po zdekodowaniu to „${decoded}”.${trial}`;
+};
+
 // Why the files of the core or of a plugin were not compared with wordpress.org. The same
 // reason has to fit "rdzeń" and "wtyczka", so none of them names the thing.
 const NOT_COMPARED_REASONS = new Map([
@@ -541,19 +553,19 @@ const FINDING_TEXT = new Map([
 
   ['db.eval_base64', () => 'W bazie leży kod PHP, który wykonuje przez eval tekst zdekodowany z base64. Tak ukrywa się to, co naprawdę się uruchamia.'],
   ['db.encoded_program', (params) => (
-    `${encodedRow(params)} leży ${PROGRAM_KINDS.get(params.get('what')) ?? 'program'} zapisany jako tekst base64. ${PACKED_PROGRAM_NOTE}`
+    `${encodedRow(params)} leży ${PROGRAM_KINDS.get(params.get('what')) ?? 'program'} zapisany jako tekst base64. ${PACKED_PROGRAM_NOTE}${shownWork(params)}`
   )],
   ['db.encoded_code', (params) => (
     `${encodedRow(params)} leży kod PHP zapisany jako tekst base64. Żaden plik z kopii go nie pokazuje, `
-    + 'a uruchomi się dopiero wtedy, gdy inny kod go zdekoduje i wykona. Poszukaj kodu, który czyta ten wiersz.'
+    + `a uruchomi się dopiero wtedy, gdy inny kod go zdekoduje i wykona. Poszukaj kodu, który czyta ten wiersz.${shownWork(params)}`
   )],
   ['db.encoded_archive', (params) => (
-    `${encodedRow(params)} leży archiwum ${ARCHIVE_KINDS.get(params.get('what')) ?? 'nieznanego rodzaju'} zapisane jako tekst base64. ${PACKED_ARCHIVE_NOTE}`
+    `${encodedRow(params)} leży archiwum ${ARCHIVE_KINDS.get(params.get('what')) ?? 'nieznanego rodzaju'} zapisane jako tekst base64. ${PACKED_ARCHIVE_NOTE}${shownWork(params)}`
   )],
   ['db.encoded_compressed', (params) => (
     `${encodedRow(params)} leży tekst base64, a po zdekodowaniu wychodzą z niego dane spakowane w formacie zlib, `
     + 'tak jak pakuje je funkcja gzcompress w PHP. Skaner rozpakował tylko początek, żeby rozpoznać format, '
-    + 'więc zawartości nie sprawdził. Poszukaj kodu, który go odczytuje.'
+    + `więc zawartości nie sprawdził. Poszukaj kodu, który go odczytuje.${shownWork(params)}`
   )],
   ['db.compressed_not_checked', (params) => (
     `W tej kopii jest za dużo ciągów base64, które zaczynają się jak dane zlib (prób: ${formatCount(params.get('trials') ?? 0)}). `

@@ -27,7 +27,7 @@ EVERY_SENTENCE = """async ([language, variants]) => {
     what: 'exec', line: 12, extension: '.jpeg', bytes: 2048, files: 3, phpFiles: 3, example: 'folder/file.php', missing: 2,
     plugins: 4, hosts: 2, entries: 70000, codes: 'U+202E', campaign: 'fake_backup_2026_11', fields: 'name size',
     localName: 'other.php', otherName: 'other.php', offset: 10, method: 99, error: 'TypeError', components: 2, kind: 'zip', reason: 'format',
-    letters: 1024, key: 8, options: 2, seconds: 60, search: 'done', unsearched: 0, bytes: 8388608,
+    letters: 1024, key: 8, options: 2, seconds: 60, search: 'done', unsearched: 0, bytes: 8388608, decoded: 'MZ\\\\x90\\\\x00',
   };
   const sentences = [];
   for (const rule of RULES.keys()) {
@@ -78,6 +78,8 @@ VARIANTS = {
     "example": ["folder/file.php", ""],
     # Whether the search for option names in the copy's files ran to its end.
     "search": ["done", "time"],
+    # What a zlib trial unpacked; the other files kept as base64 have no trial.
+    "unpacked": ["<?php eval(", ""],
     **{parameter: COUNTS for parameter in ["files", "phpFiles", "missing", "plugins", "hosts", "entries", "components", "options", "unsearched"]},
 }
 BROKEN_TEXT = ("undefined", "NaN", "[object", "null")

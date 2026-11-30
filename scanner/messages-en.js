@@ -161,6 +161,18 @@ const encodedRow = (params) => {
   return table === '' ? 'A row of the database' : `A row of the ${table} table`;
 };
 
+// What such a finding was told by, so that a reader can check it against the row: where the run
+// starts in the dump, its first decoded bytes and, for zlib, the start of what the trial unpacked
+// (database.js shownBytes writes any byte that is not printable ASCII as \xNN).
+const shownWork = (params) => {
+  const unpacked = String(params.get('unpacked') ?? '');
+  const trial = unpacked === '' ? '' : ` Unpacked, it begins "${unpacked}".`;
+  const decoded = String(params.get('decoded') ?? '');
+  const offset = params.get('offset') ?? 0;
+  const where = offset === 0 ? 'at the very start of the dump' : `${withNoun(offset, 'byte', 'bytes')} into the dump`;
+  return ` The base64 starts ${where}, and its first decoded bytes are "${decoded}".${trial}`;
+};
+
 // Why the files of the core or of a plugin were not compared with wordpress.org.
 const NOT_COMPARED_REASONS = new Map([
   ['no_version', 'its version could not be read from the copy'],
@@ -544,19 +556,19 @@ const FINDING_TEXT = new Map([
 
   ['db.eval_base64', () => 'The database stores PHP that runs base64-decoded text through eval, a way to hide what it runs.'],
   ['db.encoded_program', (params) => (
-    `${encodedRow(params)} holds ${PROGRAM_KINDS.get(params.get('what')) ?? 'a program'} written as base64 text. ${PACKED_PROGRAM_NOTE}`
+    `${encodedRow(params)} holds ${PROGRAM_KINDS.get(params.get('what')) ?? 'a program'} written as base64 text. ${PACKED_PROGRAM_NOTE}${shownWork(params)}`
   )],
   ['db.encoded_code', (params) => (
     `${encodedRow(params)} holds PHP code written as base64 text, and no file in the copy shows it. `
-    + 'It runs only if other code decodes and runs it, so look for the code that reads this row.'
+    + `It runs only if other code decodes and runs it, so look for the code that reads this row.${shownWork(params)}`
   )],
   ['db.encoded_archive', (params) => (
-    `${encodedRow(params)} holds ${ARCHIVE_KINDS.get(params.get('what')) ?? UNKNOWN_ARCHIVE} written as base64 text. ${PACKED_ARCHIVE_NOTE}`
+    `${encodedRow(params)} holds ${ARCHIVE_KINDS.get(params.get('what')) ?? UNKNOWN_ARCHIVE} written as base64 text. ${PACKED_ARCHIVE_NOTE}${shownWork(params)}`
   )],
   ['db.encoded_compressed', (params) => (
     `${encodedRow(params)} holds base64 text that decodes to zlib-compressed data, the way PHP's gzcompress packs it. `
     + 'The scanner unpacked only its first bytes to tell what it is, so what it holds was not checked. '
-    + 'Look for the code that reads it back.'
+    + `Look for the code that reads it back.${shownWork(params)}`
   )],
   ['db.compressed_not_checked', (params) => (
     `In this copy, too many base64 runs start like zlib data (${formatCount(params.get('trials') ?? 0)} were tried), `

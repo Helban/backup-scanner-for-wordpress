@@ -328,6 +328,24 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
         (DATABASE_TEST + "test_bytes_outside_printable_ascii_are_shown_as_hex",),
     ),
     Mutation(
+        "only zlib rows left out of a masked report", "scanner/report-export.js", "finding.rule.startsWith('db.')", "finding.rule === 'db.encoded_compressed'",
+        ("test_page_report.py::test_a_masked_report_quotes_no_database_row_of_any_kind",),
+    ),
+    Mutation(
+        "a masked report leaves out every rule's quote", "scanner/report-export.js", "finding.rule.startsWith('db.')", "true",
+        ("test_page_report.py::test_a_masked_report_keeps_the_quoted_line_of_code",),
+    ),
+    Mutation(
+        "the en not-checked sentence quotes the row", "scanner/messages-en.js",
+        "The first one it did not try starts ${placeInDump(params)}.", "The first one it did not try starts ${placeInDump(params)}: ${params.get('excerpt')}.",
+        (DATABASE_TEST + "test_every_base64_sentence_says_where_and_nothing_of_the_bytes",),
+    ),
+    Mutation(
+        "the pl sentences quote the row", "scanner/messages-pl.js",
+        "` Pierwszy taki ciąg base64 zaczyna się ${placeInDump(params)}.`", "` Pierwszy taki ciąg base64 zaczyna się ${placeInDump(params)}. ${params.get('excerpt')}`",
+        (DATABASE_TEST + "test_every_base64_sentence_says_where_and_nothing_of_the_bytes",),
+    ),
+    Mutation(
         "a masked report keeps the rows it quotes", "scanner/report-export.js", "finding.rule.startsWith('db.')", "false",
         ("test_page_report.py::test_a_masked_report_keeps_the_place_of_a_database_row_but_not_the_row",),
     ),

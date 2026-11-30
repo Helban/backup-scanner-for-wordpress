@@ -116,10 +116,12 @@ always run. A finding from code or from a settings file shows the line it points
 with a red finding shows its SHA-256, so it can be looked up or reported without handing the
 file to anyone; a finding inside a zip found in the copy shows the hash of that zip.
 
-The report can be copied as text or downloaded as JSON. It holds what the page shows and no
-byte of the archive. E-mail addresses in it are masked (`j***@example.com`) unless you switch
-that off: a file name or a quoted line can carry somebody's address, and reports get pasted
-into tickets.
+The report can be copied as text or downloaded as JSON. Unless you switch masking off, e-mail
+addresses in it are masked (`j***@example.com`), and the rows a database finding would quote, with
+what they decode to, are left out; the finding keeps its place in the dump. A file name or a quoted
+line can carry somebody's address, a database row a login or a password hash, and reports get
+pasted into tickets. Masked or not, the report holds no byte of the archive beyond what the page
+shows.
 
 The button "Show me on an example" builds a small copy in the browser and scans it like any
 file: a "photo" that starts like a Windows program (two letters and zeros), a mu-plugin whose
@@ -254,8 +256,8 @@ every one of those tests on the untouched scanner and stops if any fails there: 
 fails anyway would make every mutation it guards look caught.
 
 `SCANNER_BROWSER=firefox` or `webkit` runs the same suite there. Measured on 2026-11-30 with
-Chromium 151, Firefox 153 and WebKit 26.5: 868 tests pass in all three (the one live test is
-off by default), and 1,029 of 1,029 mutations are caught. The same suite can be pointed at a site
+Chromium 151, Firefox 153 and WebKit 26.5: 873 tests pass in all three (the one live test is
+off by default), and 1,033 of 1,033 mutations are caught. The same suite can be pointed at a site
 that carries the scanner, with that site's own header rules (`SCANNER_SITE_ROOT`,
 `SCANNER_PAGE_PATH` and `SCANNER_SERVED`, described in `tests/serve.py`); the pages at
 helban.dev are tested that way before a release. The tests never reach wordpress.org or

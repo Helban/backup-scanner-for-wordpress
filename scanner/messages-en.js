@@ -910,7 +910,8 @@ export const LIST_TEXT = {
   // The first bytes a file kept as base64 in the dump decodes to, and what a zlib trial unpacked
   // of them (database.js shownHead), each on a line under its finding.
   decoded: (bytes) => `decoded: ${bytes}`,
-  unpacked: (bytes) => (bytes === '' ? 'unpacked: nothing' : `unpacked: ${bytes}`),
+  // Worded unlike any value, so that no bytes are not read as the bytes "nothing".
+  unpacked: (bytes) => (bytes === '' ? 'the trial unpacked no bytes' : `unpacked: ${bytes}`),
   // Stand where a path would: a finding about the archive itself, not one file in it, and the
   // line that counts a rule's findings past the cap, which are about files it does not name.
   wholeCopy: '(the whole copy)',

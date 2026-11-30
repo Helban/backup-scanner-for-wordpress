@@ -17,8 +17,8 @@ const DOMAIN_CHARACTER = /[A-Za-z0-9.-]/;
 const JSON_INDENT = 2;
 
 // "john.smith@example.com" becomes "j***@example.com". Walks out from each "@", so a text built
-// to make a search run long costs one pass. An address cut short by CUT_MARK (a quote or the
-// bytes a finding shows end there) counts though its domain, or only its dot, was cut off.
+// to make a search run long costs one pass. An address cut short by CUT_MARK (where a quoted line
+// ends) counts though its domain, or only its dot, was cut off.
 export const maskEmails = (text) => {
   const pieces = [];
   let copiedUntil = 0;

@@ -328,7 +328,7 @@ def test_bytes_outside_printable_ascii_are_shown_as_hex(scan):
 # leaves out.
 SENTENCES_WITH_WORK = """async ([language, offset]) => {
   const { describeFinding } = await import(`/scanner/messages-${language}.js`);
-  const params = new Map(Object.entries({ table: 'wp_options', what: 'zip', offset, decoded: 'x\\\\xda', unpacked: 'secret', trials: 1024 }));
+  const params = new Map(Object.entries({ table: 'wp_options', what: 'zip', offset, decoded: 'x\\\\xda', unpacked: 'secret', excerpt: 'ROWQUOTE', trials: 1024 }));
   const rules = ['db.encoded_program', 'db.encoded_code', 'db.encoded_archive', 'db.encoded_compressed', 'db.compressed_not_checked'];
   return Object.fromEntries(rules.map((rule) => [rule, describeFinding({ rule, params })]));
 }"""
@@ -341,7 +341,7 @@ def test_every_base64_sentence_says_where_and_nothing_of_the_bytes(language, pag
     place, first_byte = PLACES[language]
     sentences = page.evaluate(SENTENCES_WITH_WORK, [language, 1234])
     assert all(place in sentence for sentence in sentences.values()), sentences
-    assert [rule for rule, sentence in sentences.items() if "xda" in sentence or "secret" in sentence] == []
+    assert [rule for rule, sentence in sentences.items() if "xda" in sentence or "secret" in sentence or "ROWQUOTE" in sentence] == []
     at_start = page.evaluate(SENTENCES_WITH_WORK, [language, 0])
     assert all(first_byte in sentence for sentence in at_start.values()), at_start
 
@@ -351,8 +351,8 @@ SHOWN_LINES = """async (language) => {
   return [LIST_TEXT.decoded('x\\\\xda'), LIST_TEXT.unpacked('<?php eval('), LIST_TEXT.unpacked('ab'), LIST_TEXT.unpacked('')];
 }"""
 LINES = {
-    "en": ["decoded: x\\xda", "unpacked: <?php eval(", "unpacked: ab", "unpacked: nothing"],
-    "pl": ["po zdekodowaniu: x\\xda", "po rozpakowaniu: <?php eval(", "po rozpakowaniu: ab", "po rozpakowaniu: nic"],
+    "en": ["decoded: x\\xda", "unpacked: <?php eval(", "unpacked: ab", "the trial unpacked no bytes"],
+    "pl": ["po zdekodowaniu: x\\xda", "po rozpakowaniu: <?php eval(", "po rozpakowaniu: ab", "próba nie rozpakowała ani bajtu"],
 }
 
 

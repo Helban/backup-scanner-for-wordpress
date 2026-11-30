@@ -10,6 +10,7 @@ from playwright.sync_api import Page, Route
 
 from conftest import PAGE_READY_TIMEOUT_MS, REPORT_HOOK, REPORT_OR_TIMEOUT, SCAN_TIMEOUT_MS, finding_keys
 from samples import (
+    DUMP_ENCODED_ARCHIVE, DUMP_ENCODED_CODE, DUMP_ENCODED_PROGRAM,
     CONTENT_INDEX, CONTENT_LOOSE_PHP, CORE_TRANSLATION, DROP_IN, LANGUAGES_SUBFOLDER_HELPER, LOCALE_FILE, LOCO_TRANSLATION,
     MAINTENANCE_FILE, MU_PLUGIN, PLAIN_TRANSLATION, PLUGIN_TRANSLATION, PROGRAM, ROOT, SAMPLES_BY_NAME, SITUATIONAL_DROP_IN,
     STOCK_CONTENT_INDEX, STOCK_MAINTENANCE, THEME_TRANSLATION, TRANSLATION_PRINTING_AFTER, TRANSLATION_PRINTING_BEFORE,
@@ -420,6 +421,35 @@ def test_a_masked_report_keeps_the_place_of_a_database_row_but_not_the_row(scan,
     assert set(found["params"]) == {"table", "offset"}
     assert "jsmith" not in copied and "decoded:" not in copied and "unpacked:" not in copied
     assert "bytes into the dump" in copied
+
+
+# One dump per kind of database finding that quotes a row: a masked report keeps the place of each
+# and none of its quoted text.
+ROW_FINDING_ARCHIVES = {
+    "program": site_with_database(DUMP_ENCODED_PROGRAM),
+    "code": site_with_database(DUMP_ENCODED_CODE),
+    "archive": site_with_database(DUMP_ENCODED_ARCHIVE),
+    "not_checked": SAMPLES_BY_NAME["database_compressed_budget_spent"].build,
+}
+ROW_QUOTES = {"excerpt", "decoded", "unpacked"}
+
+
+@pytest.mark.parametrize("kind", list(ROW_FINDING_ARCHIVES))
+def test_a_masked_report_quotes_no_database_row_of_any_kind(kind, scan, page, tmp_path):
+    page.add_init_script(CLIPBOARD_THAT_KEEPS)
+    scan(ROW_FINDING_ARCHIVES[kind]())
+    copied = copy_report(page)
+    database = [entry for entry in downloaded_json(page, tmp_path)["findings"] if entry["rule"].startswith("db.")]
+    assert [entry["rule"] for entry in database if ROW_QUOTES & set(entry["params"])] == []
+    assert any("offset" in entry["params"] for entry in database)
+    assert "INSERT INTO" not in copied and "decoded:" not in copied
+
+
+def test_a_masked_report_keeps_the_quoted_line_of_code(scan, page, tmp_path):
+    """Only database rows are left out: a line of PHP is the copy's code, not somebody's data."""
+    scan(craft_zip([*site(), Member(MU_PLUGIN, code("exec($target);"))]))
+    found = [entry["params"].get("excerpt") for entry in downloaded_json(page, tmp_path)["findings"] if entry["path"] == MU_PLUGIN]
+    assert "exec($target);" in found
 
 
 def test_an_unmasked_report_quotes_the_database_row(scan, page, tmp_path):

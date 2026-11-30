@@ -277,8 +277,8 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
     ),
     *(
         Mutation(
-            f"the {language} sentence takes a short unpacked start for none", f"scanner/messages-{language}.js", "return unpacked === '' ?", "return unpacked.length < 3 ?",
-            (DATABASE_TEST + "test_every_base64_sentence_says_where_and_what",),
+            f"the {language} line takes a short unpacked start for none", f"scanner/messages-{language}.js", "(bytes === '' ?", "(bytes.length < 3 ?",
+            (DATABASE_TEST + "test_the_bytes_are_shown_on_lines_of_their_own",),
         )
         for language in ("en", "pl")
     ),
@@ -328,50 +328,72 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
         (DATABASE_TEST + "test_bytes_outside_printable_ascii_are_shown_as_hex",),
     ),
     Mutation(
+        "a masked report keeps the rows it quotes", "scanner/report-export.js", "finding.rule.startsWith('db.')", "false",
+        ("test_page_report.py::test_a_masked_report_keeps_the_place_of_a_database_row_but_not_the_row",),
+    ),
+    Mutation(
+        "a masked report keeps the decoded bytes", "scanner/report-export.js", "new Set(['excerpt', 'decoded', 'unpacked'])", "new Set(['excerpt', 'unpacked'])",
+        ("test_page_report.py::test_a_masked_report_keeps_the_place_of_a_database_row_but_not_the_row",),
+    ),
+    Mutation(
+        "a masked report keeps what the trial unpacked", "scanner/report-export.js", "new Set(['excerpt', 'decoded', 'unpacked'])", "new Set(['excerpt', 'decoded'])",
+        ("test_page_report.py::test_a_masked_report_keeps_the_place_of_a_database_row_but_not_the_row",),
+    ),
+    Mutation(
+        "a masked report keeps the quoted row", "scanner/report-export.js", "new Set(['excerpt', 'decoded', 'unpacked'])", "new Set(['decoded', 'unpacked'])",
+        ("test_page_report.py::test_a_masked_report_keeps_the_place_of_a_database_row_but_not_the_row",),
+    ),
+    Mutation(
+        "the text report leaves the bytes out", "scanner/report-export.js", "  lines.push(...shownBytesLines(finding.params).map((line) => `  ${line}`));\n", "",
+        ("test_page_report.py::test_an_unmasked_report_quotes_the_database_row",),
+    ),
+    Mutation(
+        "the text report masks without being asked", "scanner/report-export.js", "  const exportedFindings = findingsToExport(report, options);", "  const exportedFindings = report.findings.map(withoutRowQuotes);",
+        ("test_page_report.py::test_an_unmasked_report_quotes_the_database_row",),
+    ),
+    Mutation(
+        "the page leaves the bytes out", "scanner/page-view.js",
+        "  for (const line of shownBytesLines(finding.params)) reason.append(textElement('code', 'finding-excerpt', line));\n", "",
+        ("test_page_report.py::test_a_masked_report_keeps_the_place_of_a_database_row_but_not_the_row",),
+    ),
+    Mutation(
         "a cut address left unmasked", "scanner/report-export.js", "const isCut = text[end] === CUT_MARK;", "const isCut = false;",
         ("test_page_report.py::test_masking_keeps_everything_but_the_name_before_the_at_sign",),
     ),
     *(
         Mutation(
             f"the {language} {label} sentence keeps the work to itself", f"scanner/messages-{language}.js", find, find.replace("${shownWork(params)}", ""),
-            (DATABASE_TEST + "test_every_base64_sentence_says_where_and_what",),
+            (DATABASE_TEST + "test_every_base64_sentence_says_where_and_nothing_of_the_bytes",),
         )
         for language, label, find in (
             ("en", "program", "${PACKED_PROGRAM_NOTE}${shownWork(params)}`"),
             ("en", "code", "this row.${shownWork(params)}`"),
             ("en", "archive", "${PACKED_ARCHIVE_NOTE}${shownWork(params)}`"),
-            ("en", "zlib", "back.${shownWork(params)}${trialWork(params)}`"),
+            ("en", "zlib", "back.${shownWork(params)}`"),
             ("pl", "program", "${PACKED_PROGRAM_NOTE}${shownWork(params)}`"),
             ("pl", "code", "ten wiersz.${shownWork(params)}`"),
             ("pl", "archive", "${PACKED_ARCHIVE_NOTE}${shownWork(params)}`"),
-            ("pl", "zlib", "odczytuje.${shownWork(params)}${trialWork(params)}`"),
+            ("pl", "zlib", "odczytuje.${shownWork(params)}`"),
         )
-    ),
-    *(
-        Mutation(
-            f"the {language} zlib sentence says nothing of its trial", f"scanner/messages-{language}.js", "${shownWork(params)}${trialWork(params)}`", "${shownWork(params)}`",
-            (DATABASE_TEST + "test_every_base64_sentence_says_where_and_what",),
-        )
-        for language in ("en", "pl")
     ),
     *(
         Mutation(
             f"the {language} not-checked line keeps its place to itself", f"scanner/messages-{language}.js", find, "",
-            (DATABASE_TEST + "test_every_base64_sentence_says_where_and_what",),
+            (DATABASE_TEST + "test_every_base64_sentence_says_where_and_nothing_of_the_bytes",),
         )
         for language, find in (("en", " The first one it did not try starts ${placeInDump(params)}."), ("pl", " Pierwszy niesprawdzony ciąg zaczyna się ${placeInDump(params)}."))
     ),
     *(
         Mutation(
             f"the {language} sentence never says the first byte", f"scanner/messages-{language}.js", "return offset === 0 ?", "return false ?",
-            (DATABASE_TEST + "test_every_base64_sentence_says_where_and_what",),
+            (DATABASE_TEST + "test_every_base64_sentence_says_where_and_nothing_of_the_bytes",),
         )
         for language in ("en", "pl")
     ),
     *(
         Mutation(
-            f"the {language} trial that unpacked nothing shown as empty", f"scanner/messages-{language}.js", "return unpacked === '' ?", "return unpacked === 'never' ?",
-            (DATABASE_TEST + "test_every_base64_sentence_says_where_and_what",),
+            f"the {language} trial that unpacked nothing shown as empty", f"scanner/messages-{language}.js", "(bytes === '' ?", "(bytes === 'never' ?",
+            (DATABASE_TEST + "test_the_bytes_are_shown_on_lines_of_their_own",),
         )
         for language in ("en", "pl")
     ),

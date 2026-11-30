@@ -6,7 +6,7 @@
 // arrives is set as text, never as markup.
 
 import { ADVISORY_TEXT, LIST_TEXT, SEVERITY_LABELS, UI_TEXT, formatCount, placeOf } from './messages.js';
-import { hashesByFinding } from './report-export.js';
+import { hashesByFinding, shownBytesLines } from './report-export.js';
 import { SEVERITIES } from './rules.js';
 import { displayText } from './sanitize.js';
 
@@ -169,6 +169,7 @@ const addReason = (row, finding) => {
   );
   const excerpt = finding.params.excerpt ?? '';
   if (excerpt !== '') reason.append(textElement('code', 'finding-excerpt', excerpt));
+  for (const line of shownBytesLines(finding.params)) reason.append(textElement('code', 'finding-excerpt', line));
   const reasons = row.querySelector('.finding-reasons');
   const lighter = Array.from(reasons.children).find((listed) => rankOf(listed.dataset.severity) > rankOf(finding.severity));
   reasons.insertBefore(reason, lighter ?? null);

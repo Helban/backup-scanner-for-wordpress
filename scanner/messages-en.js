@@ -161,22 +161,14 @@ const encodedRow = (params) => {
   return table === '' ? 'A row of the database' : `A row of the ${table} table`;
 };
 
-// What a reader needs to find such a row and check it (database.js noteEncodedFile): where the
-// letters start in the dump, and their first decoded bytes, any byte that is not printable ASCII
-// written as \xNN and "…" when more follow. Each rule names the first such row of a dump only.
+// Where a reader finds such a row (database.js noteEncodedFile): where the letters start in the
+// dump. Each rule names the first such row of a dump only. What they decode to is shown on lines
+// of their own (LIST_TEXT.decoded, LIST_TEXT.unpacked), which a masked report leaves out.
 const placeInDump = (params) => {
   const offset = params.get('offset') ?? 0;
   return offset === 0 ? 'at the first byte of the dump' : `${withNoun(offset, 'byte', 'bytes')} into the dump`;
 };
-const shownWork = (params) => (
-  ` The first such base64 starts ${placeInDump(params)}, and its first decoded bytes are "${String(params.get('decoded') ?? '')}".`
-);
-// What the zlib trial unpacked: often nothing, when the bytes it read end inside the stream's code
-// tables or the stream holds only empty blocks.
-const trialWork = (params) => {
-  const unpacked = String(params.get('unpacked') ?? '');
-  return unpacked === '' ? ' Those first bytes unpacked to nothing, so there is no start to show.' : ` Unpacked, it begins "${unpacked}".`;
-};
+const shownWork = (params) => ` The first such base64 starts ${placeInDump(params)}.`;
 
 // Why the files of the core or of a plugin were not compared with wordpress.org.
 const NOT_COMPARED_REASONS = new Map([
@@ -573,7 +565,7 @@ const FINDING_TEXT = new Map([
   ['db.encoded_compressed', (params) => (
     `${encodedRow(params)} holds base64 text that decodes to zlib-compressed data, the way PHP's gzcompress packs it. `
     + 'The scanner tried to unpack only its first bytes to tell what it is, so what it holds was not checked. '
-    + `Look for the code that reads it back.${shownWork(params)}${trialWork(params)}`
+    + `Look for the code that reads it back.${shownWork(params)}`
   )],
   ['db.compressed_not_checked', (params) => (
     `In this copy, too many base64 runs start like zlib data (${formatCount(params.get('trials') ?? 0)} were tried), `
@@ -915,6 +907,10 @@ export const LIST_TEXT = {
   unlistedLoaded: (count) => `${withNoun(count, 'more file', 'more files')} that this list does not name.`,
   component: describeComponent,
   hash: (sha256) => `SHA-256 ${sha256}`,
+  // The first bytes a file kept as base64 in the dump decodes to, and what a zlib trial unpacked
+  // of them (database.js shownHead), each on a line under its finding.
+  decoded: (bytes) => `decoded: ${bytes}`,
+  unpacked: (bytes) => (bytes === '' ? 'unpacked: nothing' : `unpacked: ${bytes}`),
   // Stand where a path would: a finding about the archive itself, not one file in it, and the
   // line that counts a rule's findings past the cap, which are about files it does not name.
   wholeCopy: '(the whole copy)',
@@ -942,7 +938,7 @@ export const EXPORT_TEXT = {
   loadedCode: (total) => (total === 1 ? 'CODE THAT WORDPRESS LOADS BY ITSELF (read this file)' : 'CODE THAT WORDPRESS LOADS BY ITSELF (read each file)'),
   requests: 'REQUESTS SENT (names and versions only)',
   noRequests: 'No request was sent.',
-  masked: 'E-mail addresses in this report are masked.',
+  masked: 'E-mail addresses in this report are masked, and the rows it would quote from the database are left out.',
 };
 
 // What the page's own controls say back.

@@ -179,22 +179,14 @@ const encodedRow = (params) => {
   return table === '' ? 'W jednym z wierszy bazy' : `W wierszu tabeli ${table}`;
 };
 
-// What a reader needs to find such a row and check it (database.js noteEncodedFile): where the
-// letters start in the dump, and their first decoded bytes, any byte that is not printable ASCII
-// written as \xNN and "…" when more follow. Each rule names the first such row of a dump only.
+// Where a reader finds such a row (database.js noteEncodedFile): where the letters start in the
+// dump. Each rule names the first such row of a dump only. What they decode to is shown on lines
+// of their own (LIST_TEXT.decoded, LIST_TEXT.unpacked), which a masked report leaves out.
 const placeInDump = (params) => {
   const offset = params.get('offset') ?? 0;
   return offset === 0 ? 'w pierwszym bajcie zrzutu' : `${formatCount(offset)} B od początku zrzutu`;
 };
-const shownWork = (params) => (
-  ` Pierwszy taki ciąg base64 zaczyna się ${placeInDump(params)}, a pierwsze bajty po zdekodowaniu to „${String(params.get('decoded') ?? '')}”.`
-);
-// What the zlib trial unpacked: often nothing, when the bytes it read end inside the stream's code
-// tables or the stream holds only empty blocks.
-const trialWork = (params) => {
-  const unpacked = String(params.get('unpacked') ?? '');
-  return unpacked === '' ? ' Z tego początku nie rozpakował się ani jeden bajt, więc nie ma czego pokazać.' : ` Rozpakowane dane zaczynają się od „${unpacked}”.`;
-};
+const shownWork = (params) => ` Pierwszy taki ciąg base64 zaczyna się ${placeInDump(params)}.`;
 
 // Why the files of the core or of a plugin were not compared with wordpress.org. The same
 // reason has to fit "rdzeń" and "wtyczka", so none of them names the thing.
@@ -570,7 +562,7 @@ const FINDING_TEXT = new Map([
   ['db.encoded_compressed', (params) => (
     `${encodedRow(params)} leży tekst base64, a po zdekodowaniu wychodzą z niego dane spakowane w formacie zlib, `
     + 'tak jak pakuje je funkcja gzcompress w PHP. Skaner próbował rozpakować tylko początek, żeby rozpoznać format, '
-    + `więc zawartości nie sprawdził. Poszukaj kodu, który go odczytuje.${shownWork(params)}${trialWork(params)}`
+    + `więc zawartości nie sprawdził. Poszukaj kodu, który go odczytuje.${shownWork(params)}`
   )],
   ['db.compressed_not_checked', (params) => (
     `W tej kopii jest za dużo ciągów base64, które zaczynają się jak dane zlib (prób: ${formatCount(params.get('trials') ?? 0)}). `
@@ -924,6 +916,10 @@ export const LIST_TEXT = {
     : `Jeszcze ${formatCount(count)} ${filesWord(count)}, których ta lista nie wymienia.`),
   component: describeComponent,
   hash: (sha256) => `SHA-256 ${sha256}`,
+  // The first bytes a file kept as base64 in the dump decodes to, and what a zlib trial unpacked
+  // of them (database.js shownHead), each on a line under its finding.
+  decoded: (bytes) => `po zdekodowaniu: ${bytes}`,
+  unpacked: (bytes) => (bytes === '' ? 'po rozpakowaniu: nic' : `po rozpakowaniu: ${bytes}`),
   // Stand where a path would: a finding about the archive itself, not one file in it, and the
   // line that counts a rule's findings past the cap, which are about files it does not name.
   wholeCopy: '(cała kopia)',
@@ -951,7 +947,7 @@ export const EXPORT_TEXT = {
   loadedCode: (total) => (total === 1 ? 'KOD, KTÓRY WORDPRESS WCZYTUJE SAM (przeczytaj ten plik)' : 'KOD, KTÓRY WORDPRESS WCZYTUJE SAM (przeczytaj każdy plik)'),
   requests: 'WYSŁANE ZAPYTANIA (tylko nazwy i wersje)',
   noRequests: 'Nie zostało wysłane żadne zapytanie.',
-  masked: 'Adresy e-mail w tym raporcie są zamaskowane.',
+  masked: 'Adresy e-mail w tym raporcie są zamaskowane, a cytaty wierszy z bazy pominięte.',
 };
 
 // What the page's own controls say back.

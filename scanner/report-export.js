@@ -39,9 +39,28 @@ export const maskEmails = (text) => {
 
 // `options`: { maskAddresses, pageUrl, time }
 export const reportAsJson = (report, options) => {
-  const exported = { ...report, generator: options.pageUrl, generated: options.time, emailsMasked: options.maskAddresses };
+  const exported = { ...report, findings: findingsToExport(report, options), generator: options.pageUrl, generated: options.time, emailsMasked: options.maskAddresses };
   return JSON.stringify(options.maskAddresses ? withMaskedText(exported) : exported, null, JSON_INDENT);
 };
+
+// The lines under a finding about a file kept as base64 in the dump: what it decodes to and what
+// a zlib trial unpacked of it. The page and the text report show the same lines.
+export const shownBytesLines = (params) => [
+  ...(typeof params.decoded === 'string' ? [LIST_TEXT.decoded(params.decoded)] : []),
+  ...(typeof params.unpacked === 'string' ? [LIST_TEXT.unpacked(params.unpacked)] : []),
+];
+
+// What a finding about the database quotes from it: the row and what the row's base64 decodes or
+// unpacks to. A row can hold a login, an address or a password hash that its decoded bytes give
+// back whole, so a masked report leaves these out and keeps the place, where the visitor finds the
+// row in their own dump.
+const ROW_QUOTES = new Set(['excerpt', 'decoded', 'unpacked']);
+const findingsToExport = (report, options) => (options.maskAddresses ? report.findings.map(withoutRowQuotes) : report.findings);
+const withoutRowQuotes = (finding) => (
+  finding.rule.startsWith('db.')
+    ? { ...finding, params: Object.fromEntries(Object.entries(finding.params).filter(([name]) => !ROW_QUOTES.has(name))) }
+    : finding
+);
 
 // Finding path -> the hash of the file it is about. The worker ties each red path to one file
 // (hashRedFiles), so neither the page nor the report guesses the file back from the path.
@@ -60,8 +79,9 @@ export const reportAsText = (report, options) => {
     ...report.summary,
   ];
   if (report.completed) lines.push(EXPORT_TEXT.finished(report.stats, report.requests));
+  const exportedFindings = findingsToExport(report, options);
   for (const severity of SEVERITIES) {
-    const findings = report.findings.filter((finding) => finding.severity === severity);
+    const findings = exportedFindings.filter((finding) => finding.severity === severity);
     if (findings.length === 0) continue;
     lines.push('', EXPORT_TEXT.severityTitles.get(severity));
     for (const finding of findings) lines.push(...findingLines(finding, hashes));
@@ -87,6 +107,7 @@ const findingLines = (finding, hashes) => {
   const lines = [`- ${placeOf(finding)}`, `  ${finding.text}`];
   const excerpt = finding.params.excerpt ?? '';
   if (excerpt !== '') lines.push(`  ${EXPORT_TEXT.excerpt(excerpt)}`);
+  lines.push(...shownBytesLines(finding.params).map((line) => `  ${line}`));
   const sha256 = finding.severity === 'red' ? hashes.get(finding.path) : undefined;
   if (sha256 !== undefined) lines.push(`  ${LIST_TEXT.hash(sha256)}`);
   return lines;

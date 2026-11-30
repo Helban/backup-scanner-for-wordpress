@@ -1,6 +1,8 @@
 """What the page makes of a finished scan: the sentences under the verdict, the lists, the
 report a visitor takes away, the built-in example, and the Polish page."""
+import base64
 import json
+import zlib
 from pathlib import Path
 
 import pytest
@@ -11,7 +13,7 @@ from samples import (
     CONTENT_INDEX, CONTENT_LOOSE_PHP, CORE_TRANSLATION, DROP_IN, LANGUAGES_SUBFOLDER_HELPER, LOCALE_FILE, LOCO_TRANSLATION,
     MAINTENANCE_FILE, MU_PLUGIN, PLAIN_TRANSLATION, PLUGIN_TRANSLATION, PROGRAM, ROOT, SAMPLES_BY_NAME, SITUATIONAL_DROP_IN,
     STOCK_CONTENT_INDEX, STOCK_MAINTENANCE, THEME_TRANSLATION, TRANSLATION_PRINTING_AFTER, TRANSLATION_PRINTING_BEFORE,
-    TRANSLATION_READING_A_VARIABLE, UPLOADS, code, site, tool_answers, tool_files,
+    TRANSLATION_READING_A_VARIABLE, UPLOADS, code, site, site_with_database, tool_answers, tool_files,
 )
 from wporg import (
     NO_CORE_LIST, Answer, core_checksums_url, plugin_checksums_url, plugin_found, plugin_info_url, plugin_list,
@@ -306,7 +308,7 @@ def test_addresses_are_masked_in_the_copied_report_and_shown_on_the_page(scan, p
     copied = scan_then_copy(scan, page, craft_zip([*site(), Member(ADDRESS_IN_A_NAME, PROGRAM)]))
     assert f"- {MASKED_NAME}" in copied.splitlines()
     assert "john.smith" not in copied
-    assert "E-mail addresses in this report are masked." in copied
+    assert "E-mail addresses in this report are masked, and the rows it would quote from the database are left out." in copied
     assert page.text_content('[data-scanner="findings"] .finding-path') == ADDRESS_IN_A_NAME
 
 
@@ -389,6 +391,46 @@ def test_the_report_can_be_downloaded_as_json(scan, page, tmp_path):
     assert finding_keys(exported) == {("red", "layout.disguised_executable", MASKED_NAME)}
     assert exported["hashes"][0]["path"] == MASKED_NAME
     assert exported["verdict"] == "Do not run this copy."
+
+
+# A row whose base64 decodes to zlib, in a users table: the quote holds a login, and the decoded
+# bytes give back the rest of what the row keeps.
+ROW_WITH_A_LOGIN = (
+    b"INSERT INTO `wp_users` VALUES (2,'jsmith','"
+    + base64.b64encode(zlib.compress(b"<?php eval($_POST['x']);", 9)) + b"','jsmith');\n"
+)
+
+
+def downloaded_json(page, tmp_path) -> dict:
+    with page.expect_download() as started:
+        page.click('[data-scanner="download-json"]')
+    target = tmp_path / "report.json"
+    started.value.save_as(target)
+    return json.loads(target.read_text(encoding="utf-8"))
+
+
+def test_a_masked_report_keeps_the_place_of_a_database_row_but_not_the_row(scan, page, tmp_path):
+    page.add_init_script(CLIPBOARD_THAT_KEEPS)
+    scan(site_with_database(ROW_WITH_A_LOGIN)())
+    page_lines = page.locator('[data-scanner="findings"] .finding-excerpt').all_text_contents()
+    assert any("'jsmith'" in line for line in page_lines)
+    assert "unpacked: <?php eval($_POST['x']);" in page_lines
+    copied = copy_report(page)
+    [found] = [entry for entry in downloaded_json(page, tmp_path)["findings"] if entry["rule"] == "db.encoded_compressed"]
+    assert set(found["params"]) == {"table", "offset"}
+    assert "jsmith" not in copied and "decoded:" not in copied and "unpacked:" not in copied
+    assert "bytes into the dump" in copied
+
+
+def test_an_unmasked_report_quotes_the_database_row(scan, page, tmp_path):
+    page.add_init_script(CLIPBOARD_THAT_KEEPS)
+    scan(site_with_database(ROW_WITH_A_LOGIN)())
+    page.uncheck('[data-scanner="mask"]')
+    copied = copy_report(page)
+    [found] = [entry for entry in downloaded_json(page, tmp_path)["findings"] if entry["rule"] == "db.encoded_compressed"]
+    assert {"excerpt", "decoded", "unpacked"} <= set(found["params"])
+    assert "  unpacked: <?php eval($_POST['x']);" in copied.splitlines()
+    assert any(line.startswith("  decoded: x\\xda") for line in copied.splitlines())
 
 
 @pytest.mark.parametrize("text", [

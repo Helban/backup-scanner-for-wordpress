@@ -323,35 +323,43 @@ def test_bytes_outside_printable_ascii_are_shown_as_hex(scan):
     assert shown["decoded"] == "<?php ~\\x7f\\x5c \\x1f\\x22//" + "a" * (32 - 14) + "…"
 
 
-# Each sentence about a file kept as base64 says where the first such row of the dump starts and
-# what it decodes to; the zlib one also what its trial unpacked, or that it unpacked nothing.
-SENTENCES_WITH_WORK = """async ([language, offset, unpacked]) => {
+# Each sentence about a file kept as base64 says where the first such row of the dump starts, and
+# keeps what it decodes to out of the sentence: that goes on lines of its own, which a masked report
+# leaves out.
+SENTENCES_WITH_WORK = """async ([language, offset]) => {
   const { describeFinding } = await import(`/scanner/messages-${language}.js`);
-  const params = new Map(Object.entries({ table: 'wp_options', what: 'zip', offset, decoded: 'x\\\\xda', unpacked, trials: 1024 }));
+  const params = new Map(Object.entries({ table: 'wp_options', what: 'zip', offset, decoded: 'x\\\\xda', unpacked: 'secret', trials: 1024 }));
   const rules = ['db.encoded_program', 'db.encoded_code', 'db.encoded_archive', 'db.encoded_compressed', 'db.compressed_not_checked'];
   return Object.fromEntries(rules.map((rule) => [rule, describeFinding({ rule, params })]));
 }"""
 PLACES = {"en": ("1,234 bytes into the dump", "at the first byte of the dump"), "pl": ("1234 B od początku zrzutu", "w pierwszym bajcie zrzutu")}
-TRIALS = {"en": ('Unpacked, it begins "<?php eval(".', "Those first bytes unpacked to nothing", 'Unpacked, it begins "ab".'),
-          "pl": ("Rozpakowane dane zaczynają się od „<?php eval(”.", "Z tego początku nie rozpakował się ani jeden bajt",
-                 "Rozpakowane dane zaczynają się od „ab”.")}
 
 
 @pytest.mark.parametrize("language", ["en", "pl"])
-def test_every_base64_sentence_says_where_and_what(language, page, site_url):
+def test_every_base64_sentence_says_where_and_nothing_of_the_bytes(language, page, site_url):
     page.goto(site_url)
     place, first_byte = PLACES[language]
-    unpacked, nothing, short = TRIALS[language]
-    sentences = page.evaluate(SENTENCES_WITH_WORK, [language, 1234, "<?php eval("])
+    sentences = page.evaluate(SENTENCES_WITH_WORK, [language, 1234])
     assert all(place in sentence for sentence in sentences.values()), sentences
-    shown = [rule for rule, sentence in sentences.items() if "x\\xda" in sentence]
-    assert shown == ["db.encoded_program", "db.encoded_code", "db.encoded_archive", "db.encoded_compressed"]
-    assert [rule for rule, sentence in sentences.items() if unpacked in sentence] == ["db.encoded_compressed"]
-    at_start = page.evaluate(SENTENCES_WITH_WORK, [language, 0, ""])
+    assert [rule for rule, sentence in sentences.items() if "xda" in sentence or "secret" in sentence] == []
+    at_start = page.evaluate(SENTENCES_WITH_WORK, [language, 0])
     assert all(first_byte in sentence for sentence in at_start.values()), at_start
-    assert [rule for rule, sentence in at_start.items() if nothing in sentence] == ["db.encoded_compressed"]
-    two_bytes = page.evaluate(SENTENCES_WITH_WORK, [language, 1234, "ab"])
-    assert short in two_bytes["db.encoded_compressed"]
+
+
+SHOWN_LINES = """async (language) => {
+  const { LIST_TEXT } = await import(`/scanner/messages-${language}.js`);
+  return [LIST_TEXT.decoded('x\\\\xda'), LIST_TEXT.unpacked('<?php eval('), LIST_TEXT.unpacked('ab'), LIST_TEXT.unpacked('')];
+}"""
+LINES = {
+    "en": ["decoded: x\\xda", "unpacked: <?php eval(", "unpacked: ab", "unpacked: nothing"],
+    "pl": ["po zdekodowaniu: x\\xda", "po rozpakowaniu: <?php eval(", "po rozpakowaniu: ab", "po rozpakowaniu: nic"],
+}
+
+
+@pytest.mark.parametrize("language", ["en", "pl"])
+def test_the_bytes_are_shown_on_lines_of_their_own(language, page, site_url):
+    page.goto(site_url)
+    assert page.evaluate(SHOWN_LINES, language) == LINES[language]
 
 
 # A copy can hold any number of dumps: each one full of runs that cost a trial must not get a

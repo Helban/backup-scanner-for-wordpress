@@ -786,29 +786,30 @@ no table, and neither does a name that is not letters, digits, `_` and `$`, up t
 quoted inside a row is not a statement.
 
 Each of these findings shows its work, so that the row can be found in the dump and checked by
-hand. It names the first such row of the dump only, like the finding itself. The place is where
-the letters that were judged start, in bytes from the start of the dump (a `.sql.gz` counts as
-unpacked, where an editor finds the place). When the run opens with a mail header or escaped line
-breaks, the place is behind them; an escaped slash (`\/` in JSON) is a letter, and the place can
-be one. The quote holds up to 60 bytes of the row's line before that place and the first 16
-characters from it, and nothing of the row after them. In mysqldump's long `INSERT`, those 60
-bytes can be the end of the row before. The finding also shows up to the first 32 bytes the
-letters decode to, and a zlib finding up to the first 32 its trial unpacked, each followed by `…`
-when it was cut there.
-Printable ASCII is shown as it is, any other byte as `\xNN`, and so are the backslash and the
-double quote. What is shown is the start of the data, which the row's author chooses: the `<?php`
-that named a row can stand further in, and a zlib stream can put anything first. A trial often
-unpacks nothing at all: the bytes it reads (at most 68 behind the header, the 64 and a checksum,
-and 22 in a run of 32 letters) can end inside the stream's code tables, or the stream can hold
-only empty blocks. The sentence then says so. Runs of a password hash's random letters were drawn
-behind a zlib header, 2,000,000 of each length (2026-11-30): of those that passed the trial, 18 %
-of the runs of 32 letters and 36 % of those of 53 unpacked nothing. A whole loader packed with
-code tables that long can do the same. The "Not checked" line of a spent trial budget gives the
-place of the first run it did not try. The quote is the copy's own text, so read it before
-sharing the report: it can hold a login, or the row before, and for a password hash taken for
-zlib the quote and the decoded bytes can give back the whole hash, with the login beside it. The
-exported report masks e-mail addresses by default, an address whose domain a quote or the shown
-bytes cut short included.
+hand. It names the first such row of the dump only, like the finding itself. The sentence gives the
+place where the letters that were judged start, in bytes from the start of the dump (a `.sql.gz`
+counts as unpacked, where an editor finds the place). When the run opens with a mail header or
+escaped line breaks, the place is behind them; an escaped slash (`\/` in JSON) is a letter, and the
+place can be one. Under the sentence, the finding quotes up to 60 bytes of the row's line before
+that place and the first 16 characters from it, and nothing of the row after them; in mysqldump's
+long `INSERT`, those 60 bytes can be the end of the row before. A line below shows up to the first
+32 bytes the letters decode to, and for zlib another shows up to the first 32 its trial unpacked,
+each followed by `…` when it was cut there. Printable ASCII is shown as it is, any other byte as
+`\xNN`, and so are the backslash and the double quote. What is shown is the start of the data,
+which the row's author chooses: the `<?php` that named a row can stand further in, and a zlib
+stream can put anything first. A trial often unpacks nothing at all, and its line then says
+"nothing": the bytes it reads (at most 68 behind the header, the 64 and a checksum, and 22 in a run
+of 32 letters) can end inside the stream's code tables, or the stream can hold only empty blocks.
+Runs of a password hash's random letters were drawn behind a zlib header, 2,000,000 of each length
+(2026-11-30): of those that passed the trial, 18 % of the runs of 32 letters and 36 % of those of 53
+unpacked nothing. A whole loader packed with code tables that long can do the same. The "Not
+checked" line of a spent trial budget gives the place of the first run it did not try, and quotes
+it. A quoted row is the copy's own text: it can hold a login, or the row before, and for a password
+hash taken for zlib the quote and the decoded bytes can give back the whole hash, with the login
+beside it. That is why the exported report, masked by default, leaves out the quote and the bytes
+of every finding about the database and keeps only their place; with masking off, it holds them
+as the page shows them. Masking also covers an address whose domain a quote or the shown bytes
+cut short.
 
 A long base64 text alone is not a finding, and that is narrow on purpose. The dumps of the test
 copies (five sites, one of them packed three ways) gave none of these findings, and a row

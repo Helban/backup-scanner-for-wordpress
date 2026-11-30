@@ -13,6 +13,8 @@ for (const letter of BASE64_LETTERS) IS_BASE64_LETTER[letter.charCodeAt(0)] = 1;
 // mysqldump's escapes inside a quoted value; any other escaped character stands for itself.
 const SQL_ESCAPES = new Map([['n', '\n'], ['r', '\r'], ['t', '\t'], ['0', '\0'], ['Z', '\x1a'], ['b', '\b']]);
 const HEX_DIGITS = '0123456789abcdef';
+const BINARY_INTRODUCER = '_binary';
+const isBlank = (character) => character === ' ' || character === '\t';
 
 // The rows of one line, character by character: strings in single or double quotes, SQL escapes,
 // a doubled quote, hex literals (0x..., how dumpers write a binary column), fields, brackets inside
@@ -114,10 +116,35 @@ export const createRowLexer = (onCandidate) => {
 };
 
 // A field written as 0x and pairs of hex digits, each pair one byte of the value, handed to
-// `onByte` as one character. Anything else at the field's start leaves the field to the lexer.
+// `onByte` as one character. Blanks may stand before it (phpMyAdmin, UpdraftPlus and BackWPup
+// write ", 0x"), and so may the _binary introducer (HeidiSQL). Anything else at the field's start
+// leaves the field to the lexer.
 const createHexReader = (onByte) => {
   let state = 'none';
   let high = -1;
+  let introduced = 0;
+  const readDigit = (character) => {
+    const digit = HEX_DIGITS.indexOf(character.toLowerCase());
+    if (digit < 0) {
+      state = 'none';
+      return false;
+    }
+    if (high < 0) {
+      high = digit;
+    } else {
+      onByte(String.fromCharCode(high * 16 + digit));
+      high = -1;
+    }
+    return true;
+  };
+  const readIntroducer = (character) => {
+    if (introduced < BINARY_INTRODUCER.length && character.toLowerCase() === BINARY_INTRODUCER[introduced]) {
+      introduced += 1;
+      return true;
+    }
+    state = introduced === BINARY_INTRODUCER.length && isBlank(character) ? 'start' : 'none';
+    return false;
+  };
   return {
     startField() {
       state = 'start';
@@ -128,18 +155,12 @@ const createHexReader = (onByte) => {
     },
     // Whether the character belonged to a hex literal.
     read(character) {
-      if (state === 'digits') {
-        const digit = HEX_DIGITS.indexOf(character.toLowerCase());
-        if (digit < 0) {
-          state = 'none';
-          return false;
-        }
-        if (high < 0) {
-          high = digit;
-        } else {
-          onByte(String.fromCharCode(high * 16 + digit));
-          high = -1;
-        }
+      if (state === 'digits') return readDigit(character);
+      if (state === 'introducer') return readIntroducer(character);
+      if (state === 'start' && isBlank(character)) return false;
+      if (state === 'start' && character === '_') {
+        state = 'introducer';
+        introduced = 1;
         return true;
       }
       const isNext = (state === 'start' && character === '0') || (state === 'zero' && (character === 'x' || character === 'X'));

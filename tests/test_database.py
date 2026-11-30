@@ -272,6 +272,19 @@ def test_a_copy_without_code_counts_every_option(scan_patched):
     assert found == [{"options": 2, "example": CLAIMED_NAME.decode(), "letters": OPTION_RUN_LETTERS}]
 
 
+def test_the_name_limit_is_one_for_all_dumps_of_a_copy(scan_patched):
+    """The first dump's name takes the copy's one place, so the second dump's row is counted unsearched."""
+    archive = site_with_database(option_row(CLAIMED_NAME, letters(1500)), Member("old.sql", option_row(UNCLAIMED_NAME, letters(1500))))()
+    found = [(entry["path"], entry["params"]) for entry in scan_patched(archive, ONE_CANDIDATE)["findings"] if entry["rule"] == "db.unclaimed_encoded_option"]
+    assert found == [("old.sql", {"options": 1, "unsearched": 1, "example": "", "search": "done", **MEASURE})]
+
+
+def test_a_copy_without_code_shows_the_name_as_written(scan):
+    name = "zażółć_ustawienia"
+    report = scan(craft_zip([Member("database.sql", option_row(name.encode(), letters(1500)))]))
+    assert [entry["params"]["example"] for entry in report["findings"] if entry["rule"] == "db.options_not_compared"] == [name]
+
+
 def test_rows_sharing_a_key_take_one_place_under_the_limit(scan_patched):
     """Two claimed rows with one key take one place, so the unclaimed row after them is the only one
     past the limit, and the claimed ones are not counted as unclaimed."""
@@ -365,6 +378,8 @@ OPTION_BAITS = [
     # Lines of one bracket inside an open statement, each a row begun; a value as a hex literal; a
     # CREATE TABLE that never ends, whose columns stop being kept past MySQL's limit.
     "INSERT INTO `wp_options` VALUES\n" + "(\n" * 400,
+    "INSERT INTO `wp_options` VALUES\n" + " (\n" * 400,
+    "INSERT INTO `wp_options` VALUES\n" + " \n" * 400,
     "INSERT INTO `wp_options` VALUES (1,'n',0x" + "51" * 1000 + ",'no');\n",
     "CREATE TABLE `wp_options` (\n" + " `` \n" * 5000,
 ]
@@ -401,14 +416,21 @@ def test_a_dump_cut_anywhere_reads_the_same(page, site_url):
 
 
 # Option rows whose reading spans lines or depends on where the table's name stands: a name too far
-# into its line to count, VALUES on the next line, a value as a hex literal.
+# into its line to count, VALUES on the next line, a value as a hex literal after a blank, and a
+# row behind a head's worth of blanks in an open statement.
 OPTION_SHAPES = (
     b"INSERT INTO" + b" " * 300 + b"`wp_options` VALUES (70,'far_name','" + letters(1500) + b"','no');\n"
     + OPTION_COLUMNS_INSERT + b"\nVALUES\n\t(71,'sequel_name','" + letters(1500) + b"','no');\n"
-    + b"INSERT INTO `wp_options` VALUES (72,'hex_name',0x" + letters(1500).hex().encode() + b",'no');\n"
+    + b"INSERT INTO `wp_options` VALUES (72, 'hex_name', 0x" + letters(1500).hex().encode() + b", 'no');\n"
+    + b"INSERT INTO `wp_options` VALUES\n" + b" " * 1100 + b"x\n(73,'blank_name','" + letters(1500) + b"','no');\n"
+    + b"INSERT INTO `wp_options` VALUES\n" + b" " * 40 + b"\n(74,'space_name','" + letters(1500) + b"','no');\n"
 ).decode()
 OPTION_SHAPES_READ = {
-    "candidates": [{"key": "sequel_n", "example": "sequel_name", "rows": 1}, {"key": "hex_name", "example": "hex_name", "rows": 1}],
+    "candidates": [
+        {"key": "sequel_n", "example": "sequel_name", "rows": 1},
+        {"key": "hex_name", "example": "hex_name", "rows": 1},
+        {"key": "space_na", "example": "space_name", "rows": 1},
+    ],
     "beyond": 0,
 }
 OPTION_SHAPES_CUT_STEP = 41

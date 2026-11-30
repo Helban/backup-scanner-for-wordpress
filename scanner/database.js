@@ -28,7 +28,7 @@ import { createGunzip, unpacksAsZlib } from './gunzip.js';
 import { bytesOf, decodeBase64, packedFileIn } from './php-rules.js';
 import { holdsPhpOpenTag } from './signatures.js';
 import { LONGEST_INSTRUCTION, findInstruction } from './text-rules.js';
-import { OPTION_RUN_LETTERS, createOptionRowReader } from './option-rows.js';
+import { OPTION_RUN_LETTERS, createKeyBudget, createOptionRowReader } from './option-rows.js';
 import { CLAIM_FILE_LIMIT_BYTES, CLAIM_SEARCH_TIME_MS, NAME_KEY_LENGTH, findUnclaimedKeys, holdsCode } from './unclaimed-options.js';
 import { asUtf8 } from './excerpt.js';
 
@@ -137,9 +137,10 @@ const GZIP_START = [0x1f, 0x8b];
 export const checkDatabases = async (container, dumps, presentPlugins) => {
   const siteHosts = new Set();
   const zlibTrials = createTrialBudget();
+  const optionKeys = createKeyBudget();
   const encodedOptions = [];
   for (const entry of dumps) {
-    const reading = createDumpReader(zlibTrials);
+    const reading = createDumpReader(zlibTrials, optionKeys);
     const input = createDumpInput(reading, container.alive);
     const reportProgress = createProgress(entry, container.progress);
     const failure = await streamWholeFile(container, entry, (piece) => {
@@ -163,7 +164,7 @@ export const checkDatabases = async (container, dumps, presentPlugins) => {
 };
 
 // `encodedOptions` holds, per dump, its candidate keys (option-rows.js) and the rows past the
-// limit. A dump with rows past the limit has CANDIDATES_LIMIT keys, so it has candidates too.
+// copy's limit. Rows past the limit mean that some dump holds the limit's worth of keys.
 const reportUnclaimedOptions = async (container, encodedOptions) => {
   const keys = [...new Set(encodedOptions.flatMap((dump) => dump.candidates.map((candidate) => candidate.key)))];
   if (keys.length === 0) return;
@@ -273,8 +274,9 @@ const reportDump = (reporter, { path, found }, presentPlugins) => {
 
 // Takes the dump piece by piece (feed), then finish(); `found` holds the result. Exported for
 // the test that cuts one dump at every offset. A piece is read at once and never kept.
-// `zlibTrials` is the copy's budget of trial unpackings, shared by all its dumps.
-export const createDumpReader = (zlibTrials = createTrialBudget()) => {
+// `zlibTrials` is the copy's budget of trial unpackings and `optionKeys` its budget of option
+// names, each shared by all its dumps.
+export const createDumpReader = (zlibTrials = createTrialBudget(), optionKeys = createKeyBudget()) => {
   const decoder = new TextDecoder('latin1');
   const found = {
     evalOfDecoded: false,
@@ -291,7 +293,7 @@ export const createDumpReader = (zlibTrials = createTrialBudget()) => {
     encodedOptions: { candidates: [], beyond: 0 },
   };
   // Takes every character once, before it is joined to the carried tail.
-  const optionRows = createOptionRowReader();
+  const optionRows = createOptionRowReader(optionKeys);
   let carry = '';
   // How many characters at the start of `carry` were judged already (they are only there to
   // be looked back at).

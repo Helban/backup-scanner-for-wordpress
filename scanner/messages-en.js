@@ -587,7 +587,7 @@ const FINDING_TEXT = new Map([
     const held = options === 1
       ? `An option in the database${example === '' ? '' : `, ${example},`} holds ${run}`
       : `${formatCount(options)} options in the database hold ${run} each${example === '' ? '' : ` (one of them: ${example})`}`;
-    return `${held}. The copy holds no PHP file, so the scanner could not tell whether any code names ${options === 1 ? 'it' : 'them'}. Scan the backup of the site's files as well.`;
+    return `${held}. The copy holds no code of a plugin, a theme or WordPress itself, so the scanner could not tell whether any code names ${options === 1 ? 'it' : 'them'}. Scan the backup of the site's files as well.`;
   }],
   ['db.not_found', () => 'The copy holds no database dump (.sql, .sql.gz or UpdraftPlus\'s -db.gz), so the database was not checked.'],
   ['text.ai_instruction', (params) => (

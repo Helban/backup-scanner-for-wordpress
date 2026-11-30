@@ -56,10 +56,14 @@ const firstVisible = (text, at, end) => {
   return first;
 };
 
+// The name keys a copy keeps for the lookup, shared by all its dumps: a copy of thousands of dumps
+// holds no more names than one dump.
+export const createKeyBudget = () => ({ left: CANDIDATES_LIMIT });
+
 // feed(text) piece by piece, as latin1, then finish(). `candidates()` returns, for each name key
 // (unclaimed-options.js keyOf), the first name seen with it and how many rows had it; `beyond`
-// counts the rows whose key came after CANDIDATES_LIMIT keys.
-export const createOptionRowReader = () => {
+// counts the rows whose key came after `keys` ran out.
+export const createOptionRowReader = (keys = createKeyBudget()) => {
   const byKey = new Map();
   let beyond = 0;
   let head = '';
@@ -69,9 +73,14 @@ export const createOptionRowReader = () => {
   const row = createRowLexer((name) => {
     const key = keyOf(name);
     const known = byKey.get(key);
-    if (known !== undefined) known.rows += 1;
-    else if (byKey.size < CANDIDATES_LIMIT) byKey.set(key, { example: name, rows: 1 });
-    else beyond += 1;
+    if (known !== undefined) {
+      known.rows += 1;
+    } else if (keys.left > 0) {
+      keys.left -= 1;
+      byKey.set(key, { example: name, rows: 1 });
+    } else {
+      beyond += 1;
+    }
   });
 
   const openRows = (columns, rest) => {
@@ -93,6 +102,9 @@ export const createOptionRowReader = () => {
     // An empty line, the cheap way: a dump of nothing but line breaks costs one test a line.
     if (head.length === 0) return statement.isOpen ? 'comment' : 'skip';
     const first = firstVisible(head, 0, head.length);
+    // STATEMENT_HEAD blanks and nothing seen yet: whatever follows on the line is not looked at,
+    // the way quickMode() judges such a line when it comes whole.
+    if (first === STATEMENT_HEAD) return 'skip';
     // Inside an open statement a row or a comment is told by its first character, before the
     // longer tests below; a line of spaces counts as empty.
     if (statement.isOpen && MAY_GO_ON.has(head[first] ?? '\r')) {
@@ -131,17 +143,28 @@ export const createOptionRowReader = () => {
     mode = 'head';
   };
 
-  // Most lines of a dump are passed over before anything is buffered: by their first character, or,
-  // for a statement, because no options table is named where the table's name stands.
-  const passesOver = (text, at, end) => {
+  // The mode most lines take from their first characters, before anything is buffered, or null
+  // when decide() has to read the line; each answer is the one decide() would give. A line of
+  // blanks that ends in this piece is empty; a row at the very start of a line in an open statement
+  // goes to the rows; any other line is passed over by its first character or, for a statement,
+  // because no options table is named where the table's name stands.
+  const quickMode = (text, at, end) => {
+    if (tables.isReading() || statement.isAwaitingValues) return null;
     const first = firstVisible(text, at, end);
-    if (first === end || tables.isReading() || statement.isAwaitingValues) return false;
-    if (statement.isOpen && MAY_GO_ON.has(text[first])) return false;
-    if (!MAY_START_STATEMENT.has(text[first])) return true;
+    if (first === end) {
+      if (end === text.length || first - at >= STATEMENT_HEAD) return null;
+      return statement.isOpen ? 'comment' : 'skip';
+    }
+    if (statement.isOpen && MAY_GO_ON.has(text[first])) {
+      if (first !== at || text[first] !== '(') return null;
+      row.startLine(statement.columns);
+      return 'rows';
+    }
+    if (!MAY_START_STATEMENT.has(text[first])) return 'skip';
     const reach = Math.min(end, first + TABLE_NAME_REACH);
     // A line cut by the piece before the reach is told apart by decide() once it is whole.
-    if (reach === text.length && reach - first < TABLE_NAME_REACH) return false;
-    return !OPTIONS_WORD.test(text.slice(first, reach));
+    if (reach === text.length && reach - first < TABLE_NAME_REACH) return null;
+    return OPTIONS_WORD.test(text.slice(first, reach)) ? null : 'skip';
   };
 
   return {
@@ -150,13 +173,7 @@ export const createOptionRowReader = () => {
       while (at < text.length) {
         const lineEnd = text.indexOf('\n', at);
         const end = lineEnd < 0 ? text.length : lineEnd;
-        // A row at the very start of a line in an open statement goes to the rows at once, as
-        // decide() would send it; a dump of short rows costs no buffering then.
-        if (mode === 'head' && head.length === 0 && statement.isOpen && text[at] === '(' && !tables.isReading()) {
-          row.startLine(statement.columns);
-          mode = 'rows';
-        }
-        if (mode === 'head' && head.length === 0 && passesOver(text, at, end)) mode = 'skip';
+        if (mode === 'head' && head.length === 0) mode = quickMode(text, at, end) ?? 'head';
         if (mode === 'head') {
           const taken = Math.min(end, at + STATEMENT_HEAD - head.length);
           head += text.slice(at, taken);

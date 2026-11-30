@@ -586,7 +586,7 @@ const FINDING_TEXT = new Map([
     const held = options === 1
       ? `Opcja w bazie${example === '' ? '' : ` ${example}`} trzyma ${run}`
       : `Opcje w bazie, które trzymają ${run}: ${formatCount(options)}${example === '' ? '' : ` (jedna z nich: ${example})`}`;
-    return `${held}. W kopii nie ma żadnego pliku PHP, więc skaner nie mógł sprawdzić, czy jakiś kod ${options === 1 ? 'ją odczytuje' : 'je odczytuje'}. Zeskanuj też kopię plików strony.`;
+    return `${held}. W kopii nie ma kodu wtyczek, motywów ani samego WordPressa, więc skaner nie mógł sprawdzić, czy jakiś kod ${options === 1 ? 'ją odczytuje' : 'je odczytuje'}. Zeskanuj też kopię plików strony.`;
   }],
   ['db.not_found', () => 'W kopii nie ma zrzutu bazy (.sql, .sql.gz ani -db.gz z UpdraftPlusa), więc baza nie została sprawdzona.'],
   ['text.ai_instruction', (params) => (

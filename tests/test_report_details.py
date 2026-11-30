@@ -95,7 +95,9 @@ def test_a_part_of_wp_content_is_reported_under_the_names_it_holds(scan, page):
     assert {hash_record["path"] for hash_record in report["hashes"]} == {"mu-plugins/loader.php", "uploads/2025/12/pack.zip"}
     assert loose_php_examples(report) == {"./": "cache-settings.php", "cache/": "cache/old/settings.php"}
     assert ("layout.disguised_executable", "uploads/2025/12/pack.zip » mockup.jpeg") in rule_paths(report)
-    log = page.locator('[data-scanner="log"]').inner_text()
+    # The log types its newest line frame by frame; its last line says the scan is over.
+    page.wait_for_function("""() => document.querySelector('[data-scanner="log"]').textContent.includes('Finished in')""")
+    log = page.locator('[data-scanner="log"]').text_content()
     assert "backup.sql" in log and "wp-content/" not in log
 
 

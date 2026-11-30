@@ -28,10 +28,19 @@ export const CLAIM_FILE_LIMIT_BYTES = 8 * 1024 * 1024;
 
 export const keyOf = (name) => name.slice(0, NAME_KEY_LENGTH);
 
-// Whether the copy holds any PHP file, that is any code that could name an option. A backup of the
-// database alone often carries a text file or two beside the dump (WPvivid's
-// wpvivid_package_info.json, BackWPup's manifest.json), and those name no option.
-export const holdsCode = (entries) => entries.some((entry) => !entry.isDirectory && entry.name.toLowerCase().endsWith('.php'));
+// Whether the copy holds code that could name an option: a PHP file of a plugin, a theme, a
+// mu-plugin or WordPress itself. A backup of the database alone carries other files beside the
+// dump (WPvivid's wpvivid_package_info.json, BackWPup's manifest, Duplicator's own installer in
+// dup-installer/, whose classes include a Plugins folder), and an upload folder's guard index.php or
+// a wp-config.php names no option. A plugins, themes or mu-plugins folder counts inside wp-content.
+const CONTENT_FOLDERS = new Set(['plugins', 'themes', 'mu-plugins']);
+const CORE_FOLDERS = new Set(['wp-includes', 'wp-admin']);
+export const holdsCode = (entries) => entries.some((entry) => {
+  const lower = entry.name.toLowerCase().replaceAll('\\', '/');
+  if (entry.isDirectory || !lower.endsWith('.php')) return false;
+  const folders = lower.split('/').slice(0, -1);
+  return folders.some((folder, at) => CORE_FOLDERS.has(folder) || (CONTENT_FOLDERS.has(folder) && folders[at - 1] === 'wp-content'));
+});
 
 // The keys among `keys` that stand in none of the copy's text files, and whether the search read
 // every file (false when CLAIM_SEARCH_TIME_MS ran out first).

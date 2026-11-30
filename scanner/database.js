@@ -481,20 +481,25 @@ const noteEncodedFile = (reading, runStart, head) => {
   if (file === null || reading.found.encodedFiles.has(file.rule)) return;
   const { rule, ...params } = file;
   const letterAt = firstLetterOf(reading.text, head);
-  reading.found.encodedFiles.set(rule, {
-    ...params,
+  const place = {
     table: tableOfLine(reading, lineStartOf(reading.text, runStart)),
     offset: reading.textStart + letterAt,
     excerpt: excerptLeadingTo(reading.text, letterAt),
-    decoded: shownHead(bytesOf(decoded.slice(0, SHOWN_BYTES + 1))),
-  });
+  };
+  // A run that was not tried is only placed: what it decodes to judged nothing.
+  const shown = rule === ZLIB_UNCHECKED_RULE ? {} : { decoded: shownHead(bytesOf(decoded.slice(0, SHOWN_BYTES + 1))) };
+  reading.found.encodedFiles.set(rule, { ...params, ...place, ...shown });
 };
 
 // Where the letters of a head begin, behind the escaped line breaks a run may open with: the
-// place a reader finds the decoded bytes at.
+// place a reader finds the decoded bytes at. An escaped slash (JSON's \/) is a letter of the run.
 const firstLetterOf = (text, head) => {
   let at = head.start;
-  while (at < head.end && IS_BASE64_LETTER[text.charCodeAt(at)] !== 1) at += Math.max(1, escapeLength(text, at));
+  while (at < head.end && IS_BASE64_LETTER[text.charCodeAt(at)] !== 1) {
+    const length = Math.max(1, escapeLength(text, at));
+    if (text.charCodeAt(at + length - 1) === SLASH) break;
+    at += length;
+  }
   return at;
 };
 

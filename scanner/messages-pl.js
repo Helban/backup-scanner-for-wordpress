@@ -189,10 +189,11 @@ const placeInDump = (params) => {
 const shownWork = (params) => (
   ` Pierwszy taki ciąg base64 zaczyna się ${placeInDump(params)}, a pierwsze bajty po zdekodowaniu to „${String(params.get('decoded') ?? '')}”.`
 );
-// What the zlib trial unpacked; nothing when its bytes ended inside the stream's code tables.
+// What the zlib trial unpacked: often nothing, when the bytes it read end inside the stream's code
+// tables or the stream holds only empty blocks.
 const trialWork = (params) => {
   const unpacked = String(params.get('unpacked') ?? '');
-  return unpacked === '' ? ' Próbne rozpakowanie nie dało ani jednego bajtu, bo zabrakło mu danych, więc nie ma czego pokazać.' : ` Rozpakowane dane zaczynają się od „${unpacked}”.`;
+  return unpacked === '' ? ' Z tego początku nie rozpakował się ani jeden bajt, więc nie ma czego pokazać.' : ` Rozpakowane dane zaczynają się od „${unpacked}”.`;
 };
 
 // Why the files of the core or of a plugin were not compared with wordpress.org. The same
@@ -568,7 +569,7 @@ const FINDING_TEXT = new Map([
   )],
   ['db.encoded_compressed', (params) => (
     `${encodedRow(params)} leży tekst base64, a po zdekodowaniu wychodzą z niego dane spakowane w formacie zlib, `
-    + 'tak jak pakuje je funkcja gzcompress w PHP. Skaner rozpakował tylko początek, żeby rozpoznać format, '
+    + 'tak jak pakuje je funkcja gzcompress w PHP. Skaner próbował rozpakować tylko początek, żeby rozpoznać format, '
     + `więc zawartości nie sprawdził. Poszukaj kodu, który go odczytuje.${shownWork(params)}${trialWork(params)}`
   )],
   ['db.compressed_not_checked', (params) => (

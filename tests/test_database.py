@@ -8,7 +8,7 @@ import pytest
 
 from samples import (
     DUMP_ENCODED_ARCHIVE, DUMP_ENCODED_CODE, DUMP_ENCODED_PROGRAM, DUMP_ENCODED_PROGRAM_IN_JSON, DUMP_ENCODED_PROGRAM_IN_MAIL,
-    DUMP_EVAL, DUMP_ROWS,
+    DUMP_EVAL, DUMP_ROWS, DUMP_ZLIB_BUDGET_SPENT,
     BLANKS_PAST_THE_HEAD, CLAIMED_NAME, LONG_OPTION_LETTERS, OPAQUE_LETTERS, OPTION_COLUMNS_INSERT, OPTION_RUN_LETTERS,
     ROW_PHP_TEXT, ROW_PROGRAM_TEXT, SAMPLES_BY_NAME, UNCLAIMED_NAME,
     ZLIB_BUDGET, dump_kept_as_base64, gzip_members, in_lines, letters, option_row, site_with_database,
@@ -218,11 +218,15 @@ def test_a_file_kept_as_base64_is_named_with_its_table(scan):
 
 
 def test_a_spent_zlib_budget_names_the_trials_it_took(scan):
-    """It also quotes the row of the first run it did not try, here the real one behind the decoys."""
+    """It also places and quotes the first run it did not try, here the real one behind the decoys,
+    and shows no decoded bytes, since nothing was judged by them."""
     report = scan(SAMPLES_BY_NAME["database_compressed_budget_spent"].build())
     [unchecked] = [entry["params"] for entry in findings_of(report, "db.compressed_not_checked")]
     assert {name: param for name, param in unchecked.items() if name not in SHOWN_WORK} == {"trials": ZLIB_BUDGET, "table": "wp_options"}
-    assert "(56,'sample_compressed','" in unchecked["excerpt"]
+    row_start = b"(56,'sample_compressed','"
+    assert unchecked["offset"] == DUMP_ZLIB_BUDGET_SPENT.rindex(row_start) + len(row_start)
+    assert row_start.decode() in unchecked["excerpt"]
+    assert "decoded" not in unchecked
 
 
 # A one-line loader as PHP's gzcompress packs it at level 9 (header bytes 78 da), and one longer
@@ -274,6 +278,27 @@ def test_escaped_line_breaks_before_the_letters_are_not_the_place(scan):
     assert shown["excerpt"] == "…" + "\\n" * 30 + letters[:16].decode() + "…"
 
 
+# An xz archive's first byte, FD, makes its base64 open with "/", which JSON writes as \/ and
+# mysqldump then as \\/: the escaped slash is the run's first letter, and the place.
+XZ_HEAD = b"\xfd7zXZ\x00\x00\x04" + b"\x00" * 100
+
+
+@pytest.mark.parametrize("slash", [b"\\/", b"\\\\/"])
+def test_a_run_that_opens_with_an_escaped_slash_is_placed_at_it(slash, scan):
+    letters = base64.b64encode(XZ_HEAD).replace(b"/", slash)
+    dump = b"INSERT INTO `wp_options` VALUES (4,'k','{\"file\":\"" + letters + b"\"}','no');\n"
+    shown = encoded_params(scan, dump, "db.encoded_archive")
+    assert shown["offset"] == dump.index(slash + b"Td6")
+    assert shown["decoded"].startswith("\\xfd7zXZ\\x00")
+    assert shown["excerpt"].endswith('{"file":"' + letters[:16].decode() + "…")
+
+
+def test_exactly_the_shown_bytes_carry_no_cut_mark(scan):
+    php = b"<?php " + b"a" * 26
+    dump = b"INSERT INTO `wp_postmeta` VALUES (41,7,'_sample_payload','" + base64.b64encode(php) + b"');\n"
+    assert encoded_params(scan, dump, "db.encoded_code")["decoded"] == php.decode()
+
+
 def test_the_offset_of_a_packed_dump_counts_its_text_unpacked(scan):
     """In a .sql.gz the place is counted in the dump as unpacked, where a reader looks for it."""
     plain = zlib_finding(scan, SHORT_LOADER)["offset"]
@@ -307,15 +332,16 @@ SENTENCES_WITH_WORK = """async ([language, offset, unpacked]) => {
   return Object.fromEntries(rules.map((rule) => [rule, describeFinding({ rule, params })]));
 }"""
 PLACES = {"en": ("1,234 bytes into the dump", "at the first byte of the dump"), "pl": ("1234 B od początku zrzutu", "w pierwszym bajcie zrzutu")}
-TRIALS = {"en": ('Unpacked, it begins "<?php eval(".', "The trial ran out of bytes before anything unpacked"),
-          "pl": ("Rozpakowane dane zaczynają się od „<?php eval(”.", "Próbne rozpakowanie nie dało ani jednego bajtu")}
+TRIALS = {"en": ('Unpacked, it begins "<?php eval(".', "Those first bytes unpacked to nothing", 'Unpacked, it begins "ab".'),
+          "pl": ("Rozpakowane dane zaczynają się od „<?php eval(”.", "Z tego początku nie rozpakował się ani jeden bajt",
+                 "Rozpakowane dane zaczynają się od „ab”.")}
 
 
 @pytest.mark.parametrize("language", ["en", "pl"])
 def test_every_base64_sentence_says_where_and_what(language, page, site_url):
     page.goto(site_url)
     place, first_byte = PLACES[language]
-    unpacked, nothing = TRIALS[language]
+    unpacked, nothing, short = TRIALS[language]
     sentences = page.evaluate(SENTENCES_WITH_WORK, [language, 1234, "<?php eval("])
     assert all(place in sentence for sentence in sentences.values()), sentences
     shown = [rule for rule, sentence in sentences.items() if "x\\xda" in sentence]
@@ -324,6 +350,8 @@ def test_every_base64_sentence_says_where_and_what(language, page, site_url):
     at_start = page.evaluate(SENTENCES_WITH_WORK, [language, 0, ""])
     assert all(first_byte in sentence for sentence in at_start.values()), at_start
     assert [rule for rule, sentence in at_start.items() if nothing in sentence] == ["db.encoded_compressed"]
+    two_bytes = page.evaluate(SENTENCES_WITH_WORK, [language, 1234, "ab"])
+    assert short in two_bytes["db.encoded_compressed"]
 
 
 # A copy can hold any number of dumps: each one full of runs that cost a trial must not get a

@@ -256,8 +256,31 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
     ),
     Mutation(
         "escaped line breaks taken for letters", DATABASE,
-        "  while (at < head.end && IS_BASE64_LETTER[text.charCodeAt(at)] !== 1) at += Math.max(1, escapeLength(text, at));\n", "",
+        "  while (at < head.end && IS_BASE64_LETTER[text.charCodeAt(at)] !== 1) {", "  while (false) {",
         (DATABASE_TEST + "test_escaped_line_breaks_before_the_letters_are_not_the_place",),
+    ),
+    Mutation(
+        "an escaped slash skipped like a line break", DATABASE, "    if (text.charCodeAt(at + length - 1) === SLASH) break;\n", "",
+        (DATABASE_TEST + "test_a_run_that_opens_with_an_escaped_slash_is_placed_at_it",),
+    ),
+    Mutation(
+        "a run that was not tried shows decoded bytes", DATABASE, "rule === ZLIB_UNCHECKED_RULE ? {} :", "false ? {} :",
+        (DATABASE_TEST + "test_a_spent_zlib_budget_names_the_trials_it_took",),
+    ),
+    Mutation(
+        "a cut mark after exactly the shown bytes", DATABASE, "bytes.length > SHOWN_BYTES ? CUT_MARK", "bytes.length >= SHOWN_BYTES ? CUT_MARK",
+        (DATABASE_TEST + "test_exactly_the_shown_bytes_carry_no_cut_mark",),
+    ),
+    Mutation(
+        "a cut mark anywhere makes an address", "scanner/report-export.js", "const isCut = text[end] === CUT_MARK;", "const isCut = text.includes(CUT_MARK);",
+        ("test_page_report.py::test_masking_keeps_everything_but_the_name_before_the_at_sign",),
+    ),
+    *(
+        Mutation(
+            f"the {language} sentence takes a short unpacked start for none", f"scanner/messages-{language}.js", "return unpacked === '' ?", "return unpacked.length < 3 ?",
+            (DATABASE_TEST + "test_every_base64_sentence_says_where_and_what",),
+        )
+        for language in ("en", "pl")
     ),
     Mutation(
         "the carried text's place not moved on", DATABASE, "    carryStart += keepFrom;\n", "",
@@ -305,7 +328,7 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
         (DATABASE_TEST + "test_bytes_outside_printable_ascii_are_shown_as_hex",),
     ),
     Mutation(
-        "a cut address left unmasked", "scanner/report-export.js", "const isCut = end > at + 1 && text[end] === CUT_MARK;", "const isCut = false;",
+        "a cut address left unmasked", "scanner/report-export.js", "const isCut = text[end] === CUT_MARK;", "const isCut = false;",
         ("test_page_report.py::test_masking_keeps_everything_but_the_name_before_the_at_sign",),
     ),
     *(

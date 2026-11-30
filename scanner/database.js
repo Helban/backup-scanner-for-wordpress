@@ -82,7 +82,8 @@ const HEAD_LETTERS = 768;
 const RUN_REACH = LOOKAHEAD - ESCAPE_BACKSLASHES_MAX - 1;
 // What a base64 letter is, told by the backslashes right in front of it.
 const DATA_LETTER = 0;
-// The n, r or / of an escaped line break or slash: part of a run, never its first letter.
+// The n, r or / of an escaped line break or slash: part of a run, which starts at the escape's
+// backslash and never at this letter.
 const ESCAPE_LETTER = 1;
 // The 0 of \0, the Z of \Z, the t of \t: mysqldump's escapes of characters that are no base64
 // letters at all. They belong to their backslash, so a run starts behind them.

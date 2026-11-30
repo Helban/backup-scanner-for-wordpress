@@ -306,6 +306,64 @@ def test_a_dump_names_its_own_option_of_a_start_another_dump_took(scan):
     assert unclaimed_examples(scan(archive)) == [("database.sql", "xq7vlk2m_alpha", 1), ("old.sql", "xq7vlk2m_bravo", 1)]
 
 
+OPTION_NAMES = "scanner/option-names.js"
+ONE_OWN_NAME = {OPTION_NAMES: ("export const OWN_NAMES_LIMIT = 1024;", "export const OWN_NAMES_LIMIT = 1;")}
+
+
+def test_dumps_share_one_room_for_names_of_their_own(scan_patched):
+    """Dumps whose names differ from the first dump's: the copy has room for one name of their own,
+    so the third dump's finding counts its option and names none, and the fourth names the option
+    whose name it may show."""
+    archive = site_with_database(
+        option_row(b"xq7vlk2m_alpha", letters(1500)),
+        Member("old.sql", option_row(b"xq7vlk2m_bravo", letters(1500))),
+        Member("older.sql", option_row(b"xq7vlk2m_charlie", letters(1500))),
+        Member("oldest.sql", option_row(b"xq7vlk2m_delta", letters(1500)) + option_row(b"zq4wpm8t_other", letters(1500))),
+    )()
+    assert unclaimed_examples(scan_patched(archive, ONE_OWN_NAME)) == [
+        ("database.sql", "xq7vlk2m_alpha", 1), ("old.sql", "xq7vlk2m_bravo", 1), ("older.sql", "", 1),
+        ("oldest.sql", "zq4wpm8t_other", 2),
+    ]
+
+
+def test_a_copy_without_code_past_the_own_names_names_no_option(scan_patched):
+    archive = craft_zip([
+        Member("database.sql", option_row(b"xq7vlk2m_alpha", letters(1500))),
+        Member("old.sql", option_row(b"xq7vlk2m_bravo", letters(1500))),
+        Member("older.sql", option_row(b"xq7vlk2m_charlie", letters(1500))),
+    ])
+    found = [(entry["path"], entry["params"]["example"]) for entry in scan_patched(archive, ONE_OWN_NAME)["findings"]
+             if entry["rule"] == "db.options_not_compared"]
+    assert found == [("database.sql", "xq7vlk2m_alpha"), ("old.sql", "xq7vlk2m_bravo"), ("older.sql", "")]
+
+
+# Dumps that each hold the book's 1,024 keys under names of their own: the names all dumps keep
+# together stop at the copy's limit, however many dumps there are.
+OWN_NAMES_OF_MANY_DUMPS = """async (dumps) => {
+  const { createKeyBook, createDumpTally, OWN_NAMES_LIMIT } = await import('/scanner/option-names.js');
+  const book = createKeyBook();
+  let ownNames = 0;
+  let nameless = 0;
+  for (let dump = 0; dump < dumps; dump += 1) {
+    const tally = createDumpTally(book);
+    for (let key = 0; key < 1024; key += 1) {
+      const name = `${String(key).padStart(8, '0')}_${dump}`;
+      tally.count(book.indexOf(name), name);
+    }
+    const held = tally.held();
+    ownNames += held.examples?.size ?? 0;
+    nameless += Array.from(held.pairs).filter((word, position) => position % 2 === 0 && word >= 2 ** 31).length;
+  }
+  return { ownNames, nameless, limit: OWN_NAMES_LIMIT };
+}"""
+
+
+def test_the_names_dumps_keep_of_their_own_are_bounded_for_the_copy(page, site_url):
+    page.goto(site_url)
+    kept = page.evaluate(OWN_NAMES_OF_MANY_DUMPS, 4)
+    assert kept == {"ownNames": 1024, "nameless": 2 * 1024, "limit": 1024}
+
+
 KEPT_OF_A_DUMP = """async (row) => {
   const { createDumpReader } = await import('/scanner/database.js');
   const reader = createDumpReader();
@@ -488,8 +546,11 @@ OPTION_SHAPES_CUT_STEP = 41
 
 
 def test_option_rows_read_the_same_cut_anywhere(page, site_url):
+    """Cut at a step through the shapes and right after each carriage return, where a line of
+    blanks is decided across two pieces."""
     page.goto(site_url)
-    cuts = list(range(1, len(OPTION_SHAPES), OPTION_SHAPES_CUT_STEP))
+    after_returns = [position + 1 for position, character in enumerate(OPTION_SHAPES) if character == "\r"]
+    cuts = sorted({*range(1, len(OPTION_SHAPES), OPTION_SHAPES_CUT_STEP), *after_returns})
     summaries = page.evaluate(READ_IN_PIECES, {"dump": OPTION_SHAPES, "cuts": cuts, "pieceBytes": 7})
     wrong = [(cut, read["encodedOptions"]) for cut, read in zip([*cuts, "pieces of 7 bytes"], summaries, strict=True) if read["encodedOptions"] != OPTION_SHAPES_READ]
     assert wrong == []

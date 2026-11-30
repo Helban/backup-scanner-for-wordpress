@@ -875,8 +875,10 @@ at the end of this section.
 
 The copy's files are read only when a dump has such an option, once for all dumps. Up to 1,024
 different starts of names in the whole copy, all its dumps together, are looked for in one pass,
-so a copy of thousands of dumps holds no more names in memory than one, and each dump keeps only
-those it holds. A start that one dump
+and each dump keeps only those it holds. A dump whose name for a start differs from the first one
+seen keeps its own, so that its finding names an option it holds; all dumps together keep at most
+1,024 such names, and past them a finding names the first of its options it still has a name for,
+or none. So a copy of thousands of dumps holds at most twice the names of one. A start that one dump
 took costs nothing in the next, so many backups of one database share their places, and rows that
 share a start take one place. Rows whose start comes after those are counted without a search, so a long
 list of claimed decoys does not hide the row after them. The search stops after 60 s, as the other long
@@ -901,9 +903,10 @@ gave the finding once, for the row under a random name, and not for the rows nam
 Rows of an options table read 2.4 to 3.0 times as long as plain rows, and 4.4 times when their
 values are hex literals; 32 MB built against the reader, every line of it two characters inside
 an open statement, up to 5.1 times (1.2 s). A `CREATE TABLE` that never ends keeps no more than 4,096
-names in memory. For the rest of the scan a dump costs a few bytes per name it holds: 100,000 small
-dumps of one such row each peaked at 127 MB of heap, against 92 MB for the same dumps without those
-rows, and both at 45 MB of typed arrays. The pass over the files took 2.8 to 4.4 s on the copy of
+names in memory. For the rest of the scan a dump costs a few hundred bytes, and eight more per
+start it holds: 100,000 small dumps of one such row each peaked at 127 MB of heap, against 92 MB
+for the same dumps without those rows. 2,000 dumps of 1,024 rows each, every dump with names of
+its own, peaked at 26 MB of heap, about what the same dumps under one dump's names took (27 MB). The pass over the files took 2.8 to 4.4 s on the copy of
 54 plugins (1.2 GB of files), and 7.5 s in a review's run on a synthetic copy of 41,708 files
 (2 GB). In a browser several times slower than Node, a larger copy can reach the 60 s, and the
 finding then says so.

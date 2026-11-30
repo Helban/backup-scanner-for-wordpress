@@ -183,7 +183,7 @@ const reportUnclaimedOptions = async (container, encodedOptions, book) => {
     container.reporter.report('db.unclaimed_encoded_option', path, {
       options,
       unsearched: beyond,
-      example: unclaimedHere.length > 0 ? asUtf8(unclaimedHere[0].example) : '',
+      example: firstNameOf(unclaimedHere),
       letters: OPTION_RUN_LETTERS,
       key: NAME_KEY_LENGTH,
       bytes: CLAIM_FILE_LIMIT_BYTES,
@@ -200,10 +200,17 @@ const reportOptionsNotCompared = (reporter, encodedOptions, book) => {
     if (options === 0) continue;
     reporter.report('db.options_not_compared', path, {
       options,
-      example: candidates.length > 0 ? asUtf8(candidates[0].example) : '',
+      example: firstNameOf(candidates),
       letters: OPTION_RUN_LETTERS,
     });
   }
+};
+
+// The first name the dump may show among its candidates; a key past the copy's room for names of
+// its own has none, and a finding whose keys all lack one names no option.
+const firstNameOf = (candidates) => {
+  const named = candidates.find((candidate) => candidate.example !== null);
+  return named === undefined ? '' : asUtf8(named.example);
 };
 
 // The first two bytes decide whether the dump is unpacked, not its name, which can be wrong

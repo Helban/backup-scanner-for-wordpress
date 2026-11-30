@@ -2020,8 +2020,37 @@ UNCLAIMED_OPTION_MUTATIONS: list[Mutation] = [
         (DATABASE_TEST + "test_option_rows_read_the_same_cut_anywhere",),
     ),
     Mutation(
-        "a dump shows the book's name for its own option", OPTION_NAMES, "        if (name !== book.entry(index).example) (ownExamples ??= new Map()).set(index, name);\n", "",
+        "a dump shows the book's name for its own option", OPTION_NAMES, "          if (book.takeOwnName()) (ownExamples ??= new Map()).set(index, name);\n", "          if (book.takeOwnName()) {}\n",
         (DATABASE_TEST + "test_a_dump_names_its_own_option_of_a_start_another_dump_took",),
+    ),
+    Mutation(
+        "a dump keeps every name of its own", OPTION_NAMES,
+        "          if (book.takeOwnName()) (ownExamples ??= new Map()).set(index, name);\n          else pairs[position] += NAMELESS;\n",
+        "          (ownExamples ??= new Map()).set(index, name);\n",
+        (DATABASE_TEST + "test_dumps_share_one_room_for_names_of_their_own", DATABASE_TEST + "test_the_names_dumps_keep_of_their_own_are_bounded_for_the_copy"),
+    ),
+    Mutation(
+        "the room for own names never used up", OPTION_NAMES, "      ownNamesLeft -= 1;\n", "",
+        (DATABASE_TEST + "test_the_names_dumps_keep_of_their_own_are_bounded_for_the_copy",),
+    ),
+    Mutation(
+        "a key past the room shown with the book's name", OPTION_NAMES,
+        "example: null, rows: held.pairs[position + 1] });", "example: book.entry(index - NAMELESS).example, rows: held.pairs[position + 1] });",
+        (DATABASE_TEST + "test_dumps_share_one_room_for_names_of_their_own",),
+    ),
+    Mutation(
+        "a finding names its first key even when that has no name", DATABASE,
+        "  const named = candidates.find((candidate) => candidate.example !== null);",
+        "  const named = candidates.length > 0 && candidates[0].example !== null ? candidates[0] : undefined;",
+        (DATABASE_TEST + "test_dumps_share_one_room_for_names_of_their_own",),
+    ),
+    Mutation(
+        "a line of blanks judged in each piece alone", OPTION_ROWS,
+        "  let state = mode;\n  for (let position = at; position < end; position += 1) {\n    const character = text[position];\n"
+        "    if (state === 'blanks' && (character === ' ' || character === '\\t')) continue;\n"
+        "    if (state === 'blanks' && character === '\\r') {\n      state = 'blanks-cr';\n      continue;\n    }\n    return 'skip';\n  }\n  return state;\n",
+        "  const first = firstVisible(text, at, end);\n  return first === end || (first === end - 1 && text[first] === '\\r') ? 'blanks' : 'skip';\n",
+        (DATABASE_TEST + "test_option_rows_read_the_same_cut_anywhere",),
     ),
     Mutation(
         "a dump lists the keys of other dumps", OPTION_NAMES, "    const index = held.pairs[position];\n", "    const index = position / 2;\n", (DATABASE_TEST + "test_each_dump_names_only_its_own_options",),
@@ -2070,8 +2099,8 @@ UNCLAIMED_OPTION_MUTATIONS: list[Mutation] = [
         (sample("database_unclaimed_option_in_one_of_two_dumps_without_code"),),
     ),
     Mutation(
-        "a name shown one character per byte without code", DATABASE, "asUtf8(candidates[0].example)", "candidates[0].example",
-        (DATABASE_TEST + "test_a_copy_without_code_shows_the_name_as_written",),
+        "a name shown one character per byte", DATABASE, "asUtf8(named.example)", "named.example",
+        (DATABASE_TEST + "test_a_copy_without_code_shows_the_name_as_written", DATABASE_TEST + "test_a_name_outside_ascii_is_shown_as_written"),
     ),
     Mutation(
         "each dump its own name limit", DATABASE, "    const reading = createDumpReader(zlibTrials, optionKeys);", "    const reading = createDumpReader(zlibTrials);",
@@ -2160,10 +2189,6 @@ UNCLAIMED_OPTION_MUTATIONS: list[Mutation] = [
         "    const options = candidates.reduce((total, candidate) => total + candidate.rows, beyond);",
         "    const options = candidates.reduce((total, candidate) => total + candidate.rows, 0);",
         (DATABASE_TEST + "test_a_copy_without_code_counts_every_option",),
-    ),
-    Mutation(
-        "a name shown one character per byte", DATABASE, "asUtf8(unclaimedHere[0].example)", "unclaimedHere[0].example",
-        (DATABASE_TEST + "test_a_name_outside_ascii_is_shown_as_written",),
     ),
     Mutation(
         "an options statement passed over by its first characters", OPTION_ROWS, "    return OPTIONS_WORD.test(text.slice(first, reach)) ? null : 'skip';", "    return 'skip';",

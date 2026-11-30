@@ -1631,7 +1631,7 @@ UNCLAIMED_OPTION_MUTATIONS: list[Mutation] = [
         "export const keyOf = (name) => name;", (sample("database_claimed_option"),),
     ),
     Mutation(
-        "a run of exactly the limit passed over", OPTION_ROW_LEXER, "value.longest() >= OPTION_RUN_LETTERS", "value.longest() > OPTION_RUN_LETTERS",
+        "a run of exactly the limit passed over", OPTION_ROW_LEXER, "valueRun.longest() >= OPTION_RUN_LETTERS", "valueRun.longest() > OPTION_RUN_LETTERS",
         (sample("database_unclaimed_option_at_the_limit"),),
     ),
     Mutation(
@@ -1860,8 +1860,8 @@ UNCLAIMED_OPTION_MUTATIONS: list[Mutation] = [
     ),
     Mutation(
         "only PHP files looked in", UNCLAIMED_OPTIONS,
-        "export const CLAIM_EXTENSIONS = ['.php', '.js', '.json', '.inc', '.module', '.html', '.txt', '.xml', '.yml', '.yaml'];",
-        "export const CLAIM_EXTENSIONS = ['.php'];", (sample("database_claimed_option_in_a_text_file"),),
+        "const CLAIM_EXTENSIONS = ['.php', '.js', '.json', '.inc', '.module', '.html', '.txt', '.xml', '.yml', '.yaml'];",
+        "const CLAIM_EXTENSIONS = ['.php'];", (sample("database_claimed_option_in_a_text_file"),),
     ),
     Mutation(
         "files past 8 MB looked in", UNCLAIMED_OPTIONS, " || entry.uncompressedSize > CLAIM_FILE_LIMIT_BYTES) continue;", ") continue;",

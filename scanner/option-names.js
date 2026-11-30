@@ -17,13 +17,14 @@ const NAMELESS = 2 ** 31;
 // The name keys (unclaimed-options.js keyOf) a copy keeps for the lookup, shared by all its dumps,
 // each with the first name seen with it: a key one dump took costs nothing in the next. Together
 // with OWN_NAMES_LIMIT a copy of thousands of dumps holds at most twice the names of one dump.
-// indexOf() is -1 once the book is full.
+// intern(name) enters the name's key unless the book has it and returns the key's index, or -1
+// once the book is full.
 export const createKeyBook = () => {
   const indexByKey = new Map();
   const entries = [];
   let ownNamesLeft = OWN_NAMES_LIMIT;
   return {
-    indexOf(name) {
+    intern(name) {
       const key = keyOf(name);
       const known = indexByKey.get(key);
       if (known !== undefined) return known;

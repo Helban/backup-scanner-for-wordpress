@@ -5,8 +5,8 @@ import time
 
 from samples import (
     DUMP_ENCODED_ARCHIVE, DUMP_ENCODED_CODE, DUMP_ENCODED_PROGRAM, DUMP_ENCODED_PROGRAM_IN_JSON, DUMP_EVAL, DUMP_ROWS,
-    CLAIMED_NAME, OPAQUE_LETTERS, OPTION_COLUMNS_INSERT, OPTION_RUN_LETTERS, ROW_PHP_TEXT, ROW_PROGRAM_TEXT, SAMPLES_BY_NAME,
-    UNCLAIMED_NAME,
+    BLANKS_PAST_THE_HEAD, CLAIMED_NAME, LONG_OPTION_LETTERS, OPAQUE_LETTERS, OPTION_COLUMNS_INSERT, OPTION_RUN_LETTERS,
+    ROW_PHP_TEXT, ROW_PROGRAM_TEXT, SAMPLES_BY_NAME, UNCLAIMED_NAME,
     ZLIB_BUDGET, gzip_members, in_lines, letters, option_row, site_with_database,
 )
 from zipcraft import Member, craft_zip
@@ -138,21 +138,23 @@ CUT_STEP = 5
 CUT_MARGIN = 64
 READ_IN_PIECES = """async ({ dump, cuts, pieceBytes }) => {
   const { createDumpReader } = await import('/scanner/database.js');
+  const { candidatesOf, createKeyBook } = await import('/scanner/option-names.js');
   const bytes = new TextEncoder().encode(dump);
-  const summary = (found) => ({
+  const summary = (found, book) => ({
     encodedFiles: Object.fromEntries(found.encodedFiles),
     evalOfDecoded: found.evalOfDecoded,
     activePlugins: [...found.activePlugins].sort(),
     scriptHosts: [...found.scriptHosts].sort(),
     siteHosts: [...found.siteHosts].sort(),
     instruction: found.instruction,
-    encodedOptions: found.encodedOptions,
+    encodedOptions: { candidates: candidatesOf(book, found.optionHeld), beyond: found.optionBeyond },
   });
   const read = (pieces) => {
-    const reader = createDumpReader();
+    const book = createKeyBook();
+    const reader = createDumpReader(undefined, book);
     for (const piece of pieces) reader.feed(piece);
     reader.finish();
-    return summary(reader.found);
+    return summary(reader.found, book);
   };
   const summaries = cuts.map((cut) => read([bytes.subarray(0, cut), bytes.subarray(cut)]));
   const small = [];
@@ -238,16 +240,26 @@ def test_a_row_outside_an_insert_names_no_table(scan):
     ]
 
 
+def findings_of(report: dict, rule: str) -> list[dict]:
+    return [entry for entry in report["findings"] if entry["rule"] == rule]
+
+
 def unclaimed_findings(report: dict) -> list:
-    return [entry["params"] for entry in report["findings"] if entry["rule"] == "db.unclaimed_encoded_option"]
+    return [entry["params"] for entry in findings_of(report, "db.unclaimed_encoded_option")]
 
 
 MEASURE = {"letters": OPTION_RUN_LETTERS, "key": 8, "seconds": 60, "bytes": 8 * 1024 * 1024}
 
 
+def unclaimed_finding(**changes: object) -> dict:
+    """The params of one db.unclaimed_encoded_option finding: one option, searched to the end,
+    with no name shown, unless `changes` says otherwise."""
+    return {"options": 1, "unsearched": 0, "example": "", "search": "done", **MEASURE, **changes}
+
+
 def test_an_unclaimed_option_is_named_with_the_measure_used(scan):
     found = unclaimed_findings(scan(SAMPLES_BY_NAME["database_unclaimed_option"].build()))
-    assert found == [{"options": 1, "unsearched": 0, "example": UNCLAIMED_NAME.decode(), "search": "done", **MEASURE}]
+    assert found == [unclaimed_finding(example=UNCLAIMED_NAME.decode())]
 
 
 UNCLAIMED_OPTIONS = "scanner/unclaimed-options.js"
@@ -259,50 +271,49 @@ NO_SEARCH_TIME = {UNCLAIMED_OPTIONS: (
 
 def test_options_past_the_candidate_limit_count_as_unclaimed(scan_patched):
     """Keys past the limit are not looked up, so a claimed name first cannot hide the next one."""
-    dump = option_row(CLAIMED_NAME, letters(1500)) + option_row(UNCLAIMED_NAME, letters(1500))
+    dump = option_row(CLAIMED_NAME, letters(LONG_OPTION_LETTERS)) + option_row(UNCLAIMED_NAME, letters(LONG_OPTION_LETTERS))
     found = unclaimed_findings(scan_patched(site_with_database(dump)(), ONE_CANDIDATE))
-    assert found == [{"options": 1, "unsearched": 1, "example": "", "search": "done", **MEASURE}]
+    assert found == [unclaimed_finding(unsearched=1)]
 
 
 def test_a_copy_without_code_counts_every_option(scan_patched):
     """A backup of the database alone names every long option it holds, those past the limit too."""
-    dump = option_row(CLAIMED_NAME, letters(1500)) + option_row(UNCLAIMED_NAME, letters(1500))
+    dump = option_row(CLAIMED_NAME, letters(LONG_OPTION_LETTERS)) + option_row(UNCLAIMED_NAME, letters(LONG_OPTION_LETTERS))
     report = scan_patched(craft_zip([Member("database.sql", dump)]), ONE_CANDIDATE)
-    found = [entry["params"] for entry in report["findings"] if entry["rule"] == "db.options_not_compared"]
+    found = [entry["params"] for entry in findings_of(report, "db.options_not_compared")]
     assert found == [{"options": 2, "example": CLAIMED_NAME.decode(), "letters": OPTION_RUN_LETTERS}]
 
 
 def test_the_name_limit_is_one_for_all_dumps_of_a_copy(scan_patched):
     """The first dump's name takes the copy's one place, so the second dump's row is counted unsearched."""
-    archive = site_with_database(option_row(CLAIMED_NAME, letters(1500)), Member("old.sql", option_row(UNCLAIMED_NAME, letters(1500))))()
-    found = [(entry["path"], entry["params"]) for entry in scan_patched(archive, ONE_CANDIDATE)["findings"] if entry["rule"] == "db.unclaimed_encoded_option"]
-    assert found == [("old.sql", {"options": 1, "unsearched": 1, "example": "", "search": "done", **MEASURE})]
+    archive = site_with_database(option_row(CLAIMED_NAME, letters(LONG_OPTION_LETTERS)), Member("old.sql", option_row(UNCLAIMED_NAME, letters(LONG_OPTION_LETTERS))))()
+    found = [(entry["path"], entry["params"]) for entry in findings_of(scan_patched(archive, ONE_CANDIDATE), "db.unclaimed_encoded_option")]
+    assert found == [("old.sql", unclaimed_finding(unsearched=1))]
 
 
 def test_rows_sharing_a_key_are_each_counted(scan):
-    dump = option_row(UNCLAIMED_NAME, letters(1500)) + option_row(UNCLAIMED_NAME + b"_more", letters(1500))
+    dump = option_row(UNCLAIMED_NAME, letters(LONG_OPTION_LETTERS)) + option_row(UNCLAIMED_NAME + b"_more", letters(LONG_OPTION_LETTERS))
     assert [entry["options"] for entry in unclaimed_findings(scan(site_with_database(dump)()))] == [2]
 
 
 def test_a_name_one_dump_took_costs_nothing_in_the_next(scan_patched):
     """Many backups of one database name the same options: they share the copy's one place."""
-    archive = site_with_database(option_row(CLAIMED_NAME, letters(1500)), Member("old.sql", option_row(CLAIMED_NAME, letters(1500))))()
+    archive = site_with_database(option_row(CLAIMED_NAME, letters(LONG_OPTION_LETTERS)), Member("old.sql", option_row(CLAIMED_NAME, letters(LONG_OPTION_LETTERS))))()
     assert unclaimed_findings(scan_patched(archive, ONE_CANDIDATE)) == []
 
 
 def unclaimed_examples(report: dict) -> list:
-    return [(entry["path"], entry["params"]["example"], entry["params"]["options"]) for entry in report["findings"]
-            if entry["rule"] == "db.unclaimed_encoded_option"]
+    return [(entry["path"], entry["params"]["example"], entry["params"]["options"]) for entry in findings_of(report, "db.unclaimed_encoded_option")]
 
 
 def test_each_dump_names_only_its_own_options(scan):
-    archive = site_with_database(option_row(UNCLAIMED_NAME, letters(1500)), Member("old.sql", option_row(b"zq4wpm8t_other", letters(1500))))()
+    archive = site_with_database(option_row(UNCLAIMED_NAME, letters(LONG_OPTION_LETTERS)), Member("old.sql", option_row(b"zq4wpm8t_other", letters(LONG_OPTION_LETTERS))))()
     assert unclaimed_examples(scan(archive)) == [("database.sql", UNCLAIMED_NAME.decode(), 1), ("old.sql", "zq4wpm8t_other", 1)]
 
 
 def test_a_dump_names_its_own_option_of_a_start_another_dump_took(scan):
     """Two dumps whose names share their start: each finding names its own dump's option."""
-    archive = site_with_database(option_row(b"xq7vlk2m_alpha", letters(1500)), Member("old.sql", option_row(b"xq7vlk2m_bravo", letters(1500))))()
+    archive = site_with_database(option_row(b"xq7vlk2m_alpha", letters(LONG_OPTION_LETTERS)), Member("old.sql", option_row(b"xq7vlk2m_bravo", letters(LONG_OPTION_LETTERS))))()
     assert unclaimed_examples(scan(archive)) == [("database.sql", "xq7vlk2m_alpha", 1), ("old.sql", "xq7vlk2m_bravo", 1)]
 
 
@@ -315,10 +326,10 @@ def test_dumps_share_one_room_for_names_of_their_own(scan_patched):
     so the third dump's finding counts its option and names none, and the fourth names the option
     whose name it may show."""
     archive = site_with_database(
-        option_row(b"xq7vlk2m_alpha", letters(1500)),
-        Member("old.sql", option_row(b"xq7vlk2m_bravo", letters(1500))),
-        Member("older.sql", option_row(b"xq7vlk2m_charlie", letters(1500))),
-        Member("oldest.sql", option_row(b"xq7vlk2m_delta", letters(1500)) + option_row(b"zq4wpm8t_other", letters(1500))),
+        option_row(b"xq7vlk2m_alpha", letters(LONG_OPTION_LETTERS)),
+        Member("old.sql", option_row(b"xq7vlk2m_bravo", letters(LONG_OPTION_LETTERS))),
+        Member("older.sql", option_row(b"xq7vlk2m_charlie", letters(LONG_OPTION_LETTERS))),
+        Member("oldest.sql", option_row(b"xq7vlk2m_delta", letters(LONG_OPTION_LETTERS)) + option_row(b"zq4wpm8t_other", letters(LONG_OPTION_LETTERS))),
     )()
     assert unclaimed_examples(scan_patched(archive, ONE_OWN_NAME)) == [
         ("database.sql", "xq7vlk2m_alpha", 1), ("old.sql", "xq7vlk2m_bravo", 1), ("older.sql", "", 1),
@@ -328,12 +339,11 @@ def test_dumps_share_one_room_for_names_of_their_own(scan_patched):
 
 def test_a_copy_without_code_past_the_own_names_names_no_option(scan_patched):
     archive = craft_zip([
-        Member("database.sql", option_row(b"xq7vlk2m_alpha", letters(1500))),
-        Member("old.sql", option_row(b"xq7vlk2m_bravo", letters(1500))),
-        Member("older.sql", option_row(b"xq7vlk2m_charlie", letters(1500))),
+        Member("database.sql", option_row(b"xq7vlk2m_alpha", letters(LONG_OPTION_LETTERS))),
+        Member("old.sql", option_row(b"xq7vlk2m_bravo", letters(LONG_OPTION_LETTERS))),
+        Member("older.sql", option_row(b"xq7vlk2m_charlie", letters(LONG_OPTION_LETTERS))),
     ])
-    found = [(entry["path"], entry["params"]["example"]) for entry in scan_patched(archive, ONE_OWN_NAME)["findings"]
-             if entry["rule"] == "db.options_not_compared"]
+    found = [(entry["path"], entry["params"]["example"]) for entry in findings_of(scan_patched(archive, ONE_OWN_NAME), "db.options_not_compared")]
     assert found == [("database.sql", "xq7vlk2m_alpha"), ("old.sql", "xq7vlk2m_bravo"), ("older.sql", "")]
 
 
@@ -348,7 +358,7 @@ OWN_NAMES_OF_MANY_DUMPS = """async (dumps) => {
     const tally = createDumpTally(book);
     for (let key = 0; key < 1024; key += 1) {
       const name = `${String(key).padStart(8, '0')}_${dump}`;
-      tally.count(book.indexOf(name), name);
+      tally.count(book.intern(name), name);
     }
     const held = tally.held();
     ownNames += held.examples?.size ?? 0;
@@ -379,38 +389,38 @@ def test_a_dump_keeps_only_the_keys_it_holds(page, site_url):
     """What a dump keeps to the end of the scan grows with its own rows, not with the book's size:
     one key is its index in the book and its rows, and no name of its own when the book has it."""
     page.goto(site_url)
-    kept = page.evaluate(KEPT_OF_A_DUMP, option_row(UNCLAIMED_NAME, letters(1500)).decode())
+    kept = page.evaluate(KEPT_OF_A_DUMP, option_row(UNCLAIMED_NAME, letters(LONG_OPTION_LETTERS)).decode())
     assert kept == {"pairs": [0, 1], "examples": None, "arrayBytes": 8}
 
 
 def test_a_copy_without_code_shows_the_name_as_written(scan):
     name = "zażółć_ustawienia"
-    report = scan(craft_zip([Member("database.sql", option_row(name.encode(), letters(1500)))]))
-    assert [entry["params"]["example"] for entry in report["findings"] if entry["rule"] == "db.options_not_compared"] == [name]
+    report = scan(craft_zip([Member("database.sql", option_row(name.encode(), letters(LONG_OPTION_LETTERS)))]))
+    assert [entry["params"]["example"] for entry in findings_of(report, "db.options_not_compared")] == [name]
 
 
 def test_rows_sharing_a_key_take_one_place_under_the_limit(scan_patched):
     """Two claimed rows with one key take one place, so the unclaimed row after them is the only one
     past the limit, and the claimed ones are not counted as unclaimed."""
     dump = (
-        option_row(CLAIMED_NAME, letters(1500)) + option_row(CLAIMED_NAME + b"_2", letters(1500))
-        + option_row(UNCLAIMED_NAME, letters(1500))
+        option_row(CLAIMED_NAME, letters(LONG_OPTION_LETTERS)) + option_row(CLAIMED_NAME + b"_2", letters(LONG_OPTION_LETTERS))
+        + option_row(UNCLAIMED_NAME, letters(LONG_OPTION_LETTERS))
     )
     found = unclaimed_findings(scan_patched(site_with_database(dump)(), ONE_CANDIDATE))
-    assert found == [{"options": 1, "unsearched": 1, "example": "", "search": "done", **MEASURE}]
+    assert found == [unclaimed_finding(unsearched=1)]
 
 
 def test_a_name_outside_ascii_is_shown_as_written(scan):
     """The dump is read one character per byte; the name the finding shows is UTF-8 again."""
     name = "zażółć_ustawienia"
-    found = unclaimed_findings(scan(site_with_database(option_row(name.encode(), letters(1500)))()))
+    found = unclaimed_findings(scan(site_with_database(option_row(name.encode(), letters(LONG_OPTION_LETTERS)))()))
     assert [entry["example"] for entry in found] == [name]
 
 
 def test_a_search_out_of_time_says_so(scan_patched):
     """Past its time the search stops, and the finding says the names were not looked for to the end."""
     found = unclaimed_findings(scan_patched(SAMPLES_BY_NAME["database_claimed_option"].build(), NO_SEARCH_TIME))
-    assert found == [{"options": 1, "unsearched": 0, "example": CLAIMED_NAME.decode(), "search": "time", **MEASURE}]
+    assert found == [unclaimed_finding(example=CLAIMED_NAME.decode(), search="time")]
 
 
 PIECE_SEARCH = """async ([text, key, cuts]) => {
@@ -433,8 +443,8 @@ def test_a_name_cut_between_two_pieces_of_a_file_is_found(page, site_url):
     """Found wherever the pieces of one file part; never across two files."""
     page.goto(site_url)
     text = "x" * 20 + "wp_versi" + "x" * 20
-    results = page.evaluate(PIECE_SEARCH, [text, "wp_versi", list(range(15, 35))])
-    assert results == [[True, True]] * 20
+    found_per_cut = page.evaluate(PIECE_SEARCH, [text, "wp_versi", list(range(15, 35))])
+    assert found_per_cut == [[True, True]] * 20
 
 
 def test_a_key_is_not_carried_from_one_file_into_the_next(page, site_url):
@@ -523,14 +533,14 @@ def test_a_dump_cut_anywhere_reads_the_same(page, site_url):
 # into its line to count, VALUES on the next line, a value as a hex literal after a blank, and a
 # row behind a head's worth of blanks in an open statement.
 OPTION_SHAPES = (
-    b"INSERT INTO" + b" " * 300 + b"`wp_options` VALUES (70,'far_name','" + letters(1500) + b"','no');\n"
-    + OPTION_COLUMNS_INSERT + b"\nVALUES\n\t(71,'sequel_name','" + letters(1500) + b"','no');\n"
-    + b"INSERT INTO `wp_options` VALUES (72, 'hex_name', 0x" + letters(1500).hex().encode() + b", 'no');\n"
-    + b"INSERT INTO `wp_options` VALUES\n" + b" " * 1100 + b"x\n(73,'blank_name','" + letters(1500) + b"','no');\n"
-    + b"INSERT INTO `wp_options` VALUES\n" + b" " * 40 + b"\n(74,'space_name','" + letters(1500) + b"','no');\n"
-    + b"INSERT INTO `wp_options` VALUES\n" + b" " * 1100 + b"\n(75,'longblank_name','" + letters(1500) + b"','no');\n"
-    + b"INSERT INTO `wp_options` VALUES\n" + b" " * 1100 + b"\r     \n(76,'crblank_name','" + letters(1500) + b"','no');\n"
-    + b"INSERT INTO `wp_options` VALUES\n" + b" " * 1100 + b"\r\n(77,'crlfblank_name','" + letters(1500) + b"','no');\n"
+    b"INSERT INTO" + b" " * 300 + b"`wp_options` VALUES (70,'far_name','" + letters(LONG_OPTION_LETTERS) + b"','no');\n"
+    + OPTION_COLUMNS_INSERT + b"\nVALUES\n\t(71,'sequel_name','" + letters(LONG_OPTION_LETTERS) + b"','no');\n"
+    + b"INSERT INTO `wp_options` VALUES (72, 'hex_name', 0x" + letters(LONG_OPTION_LETTERS).hex().encode() + b", 'no');\n"
+    + b"INSERT INTO `wp_options` VALUES\n" + b" " * BLANKS_PAST_THE_HEAD + b"x\n(73,'blank_name','" + letters(LONG_OPTION_LETTERS) + b"','no');\n"
+    + b"INSERT INTO `wp_options` VALUES\n" + b" " * 40 + b"\n(74,'space_name','" + letters(LONG_OPTION_LETTERS) + b"','no');\n"
+    + b"INSERT INTO `wp_options` VALUES\n" + b" " * BLANKS_PAST_THE_HEAD + b"\n(75,'longblank_name','" + letters(LONG_OPTION_LETTERS) + b"','no');\n"
+    + b"INSERT INTO `wp_options` VALUES\n" + b" " * BLANKS_PAST_THE_HEAD + b"\r     \n(76,'crblank_name','" + letters(LONG_OPTION_LETTERS) + b"','no');\n"
+    + b"INSERT INTO `wp_options` VALUES\n" + b" " * BLANKS_PAST_THE_HEAD + b"\r\n(77,'crlfblank_name','" + letters(LONG_OPTION_LETTERS) + b"','no');\n"
 ).decode()
 OPTION_SHAPES_READ = {
     "candidates": [

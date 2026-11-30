@@ -58,6 +58,16 @@ const unclaimedSearch = (params) => {
   };
 };
 
+// The options a dump holds, as both option rules open their sentence; `example` is empty when no
+// name can be shown.
+const optionsHeld = (params) => {
+  const options = params.get('options') ?? 0;
+  const example = String(params.get('example') ?? '');
+  const run = `at least ${withNoun(params.get('letters') ?? 0, 'letter', 'letters')} of base64 text`;
+  if (options === 1) return `An option in the database${example === '' ? '' : `, ${example},`} holds ${run}`;
+  return `${formatCount(options)} options in the database hold ${run} each${example === '' ? '' : ` (one of them: ${example})`}`;
+};
+
 // tar.unusual_form whose first place outside the form is a sparse file.
 const UNUSUAL_SPARSE = 'At that byte begins a sparse file, one whose empty stretches the tar leaves out. Honest backups hold such files too: GNU tar writes them with -S, bsdtar wherever the file system reports holes. If you make the copy yourself, pack the site as a zip and scan that.';
 
@@ -564,16 +574,9 @@ const FINDING_TEXT = new Map([
     `The database lists ${withNoun(params.get('missing') ?? 0, 'active plugin whose folder', 'active plugins whose folders')} the copy lacks (${params.get('example')}). The copy is not the whole site.`
   )],
   ['db.unclaimed_encoded_option', (params) => {
-    const options = params.get('options') ?? 0;
-    const example = String(params.get('example') ?? '');
-    const run = `at least ${withNoun(params.get('letters') ?? 0, 'letter', 'letters')} of base64 text`;
     const { searched, unsearched } = unclaimedSearch(params);
-    if (options === 1) {
-      return `An option in the database${example === '' ? '' : `, ${example},`} holds ${run}, and ${searched}.${unsearched} `
-        + 'Plugins name their options in their code, so look for what reads this one.';
-    }
-    return `${formatCount(options)} options in the database hold ${run} each${example === '' ? '' : ` (one of them: ${example})`}, and ${searched}.${unsearched} `
-      + 'Plugins name their options in their code, so look for what reads these.';
+    const these = params.get('options') === 1 ? 'this one' : 'these';
+    return `${optionsHeld(params)}, and ${searched}.${unsearched} Plugins name their options in their code, so look for what reads ${these}.`;
   }],
   ['db.external_script_host', (params) => (
     params.get('hosts') === 1
@@ -581,13 +584,8 @@ const FINDING_TEXT = new Map([
       : `Pages in the database load scripts from ${formatCount(params.get('hosts') ?? 0)} outside hosts: ${params.get('example')}. Check that each one belongs there.`
   )],
   ['db.options_not_compared', (params) => {
-    const options = params.get('options') ?? 0;
-    const example = String(params.get('example') ?? '');
-    const run = `at least ${withNoun(params.get('letters') ?? 0, 'letter', 'letters')} of base64 text`;
-    const held = options === 1
-      ? `An option in the database${example === '' ? '' : `, ${example},`} holds ${run}`
-      : `${formatCount(options)} options in the database hold ${run} each${example === '' ? '' : ` (one of them: ${example})`}`;
-    return `${held}. The copy holds no code of a plugin, a theme or WordPress itself where WordPress keeps it (wp-content, wp-includes, wp-admin), so the scanner could not tell whether any code names ${options === 1 ? 'it' : 'them'}. Scan the backup of the site's files as well.`;
+    const them = params.get('options') === 1 ? 'it' : 'them';
+    return `${optionsHeld(params)}. The copy holds no code of a plugin, a theme or WordPress itself where WordPress keeps it (wp-content, wp-includes, wp-admin), so the scanner could not tell whether any code names ${them}. Scan the backup of the site's files as well.`;
   }],
   ['db.not_found', () => 'The copy holds no database dump (.sql, .sql.gz or UpdraftPlus\'s -db.gz), so the database was not checked.'],
   ['text.ai_instruction', (params) => (

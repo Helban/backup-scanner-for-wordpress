@@ -14,7 +14,7 @@
 // list, else from the table's CREATE TABLE earlier in the dump (option-tables.js), else
 // WordPress's order. docs/rules.md names the dumpers checked and the shapes that are not read.
 
-import { candidatesOf, createDumpTally, createKeyBook } from './option-names.js';
+import { createDumpTally, createKeyBook } from './option-names.js';
 import { IDENTIFIER, columnsOf, createTableShapes, tableKeyOf } from './option-tables.js';
 import { OPTION_RUN_LETTERS, createRowLexer } from './option-row-lexer.js';
 
@@ -72,9 +72,9 @@ const blanksAfter = (mode, text, at, end) => {
   return state;
 };
 
-// feed(text) piece by piece, as latin1, then finish(). `candidates()` returns, for each name key
-// of this dump, its first name with it and how many of its rows had it (option-names.js); `beyond`
-// counts the rows whose key found the copy's book full.
+// feed(text) piece by piece, as latin1, then finish(). `held()` packs, for each name key of this
+// dump, how many of its rows had it (option-names.js); `beyond` counts the rows whose key found
+// the copy's book full.
 export const createOptionRowReader = (book = createKeyBook()) => {
   const tally = createDumpTally(book);
   let beyond = 0;
@@ -83,7 +83,7 @@ export const createOptionRowReader = (book = createKeyBook()) => {
   const statement = { isOpen: false, isAwaitingValues: false, columns: null };
   const tables = createTableShapes();
   const row = createRowLexer((name) => {
-    const index = book.indexOf(name);
+    const index = book.intern(name);
     if (index < 0) beyond += 1;
     else tally.count(index, name);
   });
@@ -202,7 +202,6 @@ export const createOptionRowReader = (book = createKeyBook()) => {
     finish() {
       row.endRow();
     },
-    candidates: () => candidatesOf(book, tally.held()),
     // What the rest of the scan keeps of this dump's keys (option-names.js); null for a dump that
     // holds no such row.
     held: () => tally.held(),

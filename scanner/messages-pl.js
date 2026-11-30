@@ -56,6 +56,17 @@ const unclaimedSearch = (params) => {
   };
 };
 
+// The options a dump holds, as both option rules open their sentence; `example` is empty when no
+// name can be shown.
+const optionsHeld = (params) => {
+  const options = params.get('options') ?? 0;
+  const example = String(params.get('example') ?? '');
+  const letters = params.get('letters') ?? 0;
+  const run = `co najmniej ${formatCount(letters)} ${plural(letters, { one: 'znak', few: 'znaki', many: 'znaków' })} tekstu base64`;
+  if (options === 1) return `Opcja w bazie${example === '' ? '' : ` ${example}`} trzyma ${run}`;
+  return `Opcje w bazie, które trzymają ${run}: ${formatCount(options)}${example === '' ? '' : ` (jedna z nich: ${example})`}`;
+};
+
 // tar.unusual_form whose first place outside the form is a sparse file.
 const UNUSUAL_SPARSE = 'W tym bajcie zaczyna się plik rzadki, czyli taki, którego pustych fragmentów archiwum nie zapisuje. Takie pliki bywają też w uczciwych kopiach: GNU tar zapisuje je z opcją -S, a bsdtar wszędzie tam, gdzie system plików zgłasza dziury. Jeśli kopię robisz samodzielnie, spakuj stronę jako zip i sprawdź go tutaj.';
 
@@ -560,18 +571,9 @@ const FINDING_TEXT = new Map([
     `Aktywne wtyczki z bazy, których folderu nie ma w kopii: ${formatCount(params.get('missing') ?? 0)} (${params.get('example')}). Kopia nie jest całą stroną.`
   )],
   ['db.unclaimed_encoded_option', (params) => {
-    const options = params.get('options') ?? 0;
-    const example = String(params.get('example') ?? '');
-    const letters = params.get('letters') ?? 0;
-    const key = params.get('key') ?? 0;
-    const run = `co najmniej ${formatCount(letters)} ${plural(letters, { one: 'znak', few: 'znaki', many: 'znaków' })} tekstu base64`;
     const { searched, unsearched } = unclaimedSearch(params);
-    if (options === 1) {
-      return `Opcja w bazie${example === '' ? '' : ` ${example}`} trzyma ${run}, a ${searched}.${unsearched} `
-        + 'Wtyczki nazywają swoje opcje w kodzie, więc poszukaj tego, co ją odczytuje.';
-    }
-    return `Opcje w bazie, które trzymają ${run}: ${formatCount(options)}${example === '' ? '' : ` (jedna z nich: ${example})`}, a ${searched}.${unsearched} `
-      + 'Wtyczki nazywają swoje opcje w kodzie, więc poszukaj tego, co je odczytuje.';
+    const reads = params.get('options') === 1 ? 'ją odczytuje' : 'je odczytuje';
+    return `${optionsHeld(params)}, a ${searched}.${unsearched} Wtyczki nazywają swoje opcje w kodzie, więc poszukaj tego, co ${reads}.`;
   }],
   ['db.external_script_host', (params) => (
     params.get('hosts') === 1
@@ -579,14 +581,8 @@ const FINDING_TEXT = new Map([
       : `Strony zapisane w bazie ładują skrypty z obcych hostów (${formatCount(params.get('hosts') ?? 0)}): ${params.get('example')}. Sprawdź, czy każdy z nich powinien tam być.`
   )],
   ['db.options_not_compared', (params) => {
-    const options = params.get('options') ?? 0;
-    const example = String(params.get('example') ?? '');
-    const letters = params.get('letters') ?? 0;
-    const run = `co najmniej ${formatCount(letters)} ${plural(letters, { one: 'znak', few: 'znaki', many: 'znaków' })} tekstu base64`;
-    const held = options === 1
-      ? `Opcja w bazie${example === '' ? '' : ` ${example}`} trzyma ${run}`
-      : `Opcje w bazie, które trzymają ${run}: ${formatCount(options)}${example === '' ? '' : ` (jedna z nich: ${example})`}`;
-    return `${held}. W kopii nie ma kodu wtyczek, motywów ani samego WordPressa tam, gdzie WordPress go trzyma (wp-content, wp-includes, wp-admin), więc skaner nie mógł sprawdzić, czy jakiś kod ${options === 1 ? 'ją odczytuje' : 'je odczytuje'}. Zeskanuj też kopię plików strony.`;
+    const reads = params.get('options') === 1 ? 'ją odczytuje' : 'je odczytuje';
+    return `${optionsHeld(params)}. W kopii nie ma kodu wtyczek, motywów ani samego WordPressa tam, gdzie WordPress go trzyma (wp-content, wp-includes, wp-admin), więc skaner nie mógł sprawdzić, czy jakiś kod ${reads}. Zeskanuj też kopię plików strony.`;
   }],
   ['db.not_found', () => 'W kopii nie ma zrzutu bazy (.sql, .sql.gz ani -db.gz z UpdraftPlusa), więc baza nie została sprawdzona.'],
   ['text.ai_instruction', (params) => (

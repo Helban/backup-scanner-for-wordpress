@@ -158,7 +158,7 @@ export const checkDatabases = async (container, dumps, presentPlugins) => {
     if (unpacking === 'too_large') container.reporter.report('db.unpacked_too_large', entry.name, { bytes: UNPACKED_LIMIT_BYTES });
     reportDump(container.reporter, { path: entry.name, found: reading.found }, presentPlugins);
     for (const host of reading.found.siteHosts) siteHosts.add(host);
-    encodedOptions.push({ path: entry.name, held: reading.found.optionHeld, beyond: reading.found.encodedOptions.beyond });
+    encodedOptions.push({ path: entry.name, held: reading.found.optionHeld, beyond: reading.found.optionBeyond });
   }
   await reportUnclaimedOptions(container, encodedOptions, optionKeys);
   return siteHosts;
@@ -297,12 +297,11 @@ export const createDumpReader = (zlibTrials = createTrialBudget(), optionKeys = 
     scriptHosts: new Set(),
     siteHosts: new Set(),
     instruction: null,
-    // Options rows whose value holds a long base64 run, set by finish(): per name key, its first
-    // name and its rows (option-rows.js), and the rows past the key limit.
-    encodedOptions: { candidates: [], beyond: 0 },
-    // The same rows, packed as the keys of the copy's book this dump holds (option-names.js): all
-    // that is kept of them once the dump is read. null when the dump holds none.
+    // Options rows whose value holds a long base64 run, set by finish(): packed as the keys of the
+    // copy's book this dump holds (option-names.js), all that is kept of them once the dump is
+    // read, null when the dump holds none; and the rows past the book's limit.
     optionHeld: null,
+    optionBeyond: 0,
   };
   // Takes every character once, before it is joined to the carried tail.
   const optionRows = createOptionRowReader(optionKeys);
@@ -351,8 +350,8 @@ export const createDumpReader = (zlibTrials = createTrialBudget(), optionKeys = 
     // The decoder is single-byte, so its flush holds nothing for the option rows.
     finish() {
       optionRows.finish();
-      found.encodedOptions = { candidates: optionRows.candidates(), beyond: optionRows.beyond };
       found.optionHeld = optionRows.held();
+      found.optionBeyond = optionRows.beyond;
       searchLast(carry + decoder.decode());
     },
   };

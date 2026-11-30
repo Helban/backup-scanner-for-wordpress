@@ -7,15 +7,16 @@
 export const OPTION_RUN_LETTERS = 1024;
 // wp_options.option_name is varchar(191).
 const NAME_LIMIT = 191;
+const BYTE_VALUES = 256;
 const BASE64_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-const IS_BASE64_LETTER = new Uint8Array(256);
+const IS_BASE64_LETTER = new Uint8Array(BYTE_VALUES);
 for (const letter of BASE64_LETTERS) IS_BASE64_LETTER[letter.charCodeAt(0)] = 1;
 // mysqldump's escapes inside a quoted value; any other escaped character stands for itself.
 const SQL_ESCAPES = new Map([['n', '\n'], ['r', '\r'], ['t', '\t'], ['0', '\0'], ['Z', '\x1a'], ['b', '\b']]);
 const HEX_DIGITS = '0123456789abcdef';
 // A byte as the dump and the copy's files are read: TextDecoder's "latin1" is windows-1252, whose
 // bytes 0x80 to 0x9F are not U+0080 to U+009F.
-const CHARACTER_OF_BYTE = Array.from(new TextDecoder('latin1').decode(Uint8Array.from({ length: 256 }, (_, byte) => byte)));
+const CHARACTER_OF_BYTE = Array.from(new TextDecoder('latin1').decode(Uint8Array.from({ length: BYTE_VALUES }, (_, byte) => byte)));
 const BINARY_INTRODUCER = '_binary';
 const isBlank = (character) => character === ' ' || character === '\t';
 
@@ -31,24 +32,24 @@ export const createRowLexer = (onCandidate) => {
   let isQuoteAfter = false;
   let isEnded = false;
   let name = '';
-  const value = createRunCounter();
+  const valueRun = createRunCounter();
   const hex = createHexReader((character) => take(character));
 
   const endRow = () => {
-    if (depth > 0 && value.longest() >= OPTION_RUN_LETTERS) onCandidate(name);
+    if (depth > 0 && valueRun.longest() >= OPTION_RUN_LETTERS) onCandidate(name);
     depth = 0;
     quote = '';
     isEscaped = false;
     isQuoteAfter = false;
     field = 0;
     name = '';
-    value.reset();
+    valueRun.reset();
     hex.reset();
   };
 
   const take = (character) => {
     if (field === columns.name && name.length < NAME_LIMIT) name += character;
-    else if (field === columns.value) value.take(character);
+    else if (field === columns.value) valueRun.take(character);
   };
 
   const readOutside = (character) => {

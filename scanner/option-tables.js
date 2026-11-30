@@ -8,7 +8,7 @@
 export const IDENTIFIER = '(?:`[^`]*`|"[^"]*"|[\\w$]+)';
 const IDENTIFIER_QUOTES = /[`"]/g;
 // WordPress's order: option_id, option_name, option_value, autoload.
-export const DEFAULT_COLUMNS = { name: 1, value: 2 };
+const DEFAULT_COLUMNS = { name: 1, value: 2 };
 
 // A line of a CREATE TABLE: indented, a column's name in quotes (SHOW CREATE TABLE quotes every
 // one; a dump written with --skip-quote-names leaves them bare, and its tables have WordPress's

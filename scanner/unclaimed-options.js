@@ -23,7 +23,7 @@ export const CANDIDATES_LIMIT = 1024;
 export const CLAIM_SEARCH_TIME_MS = 60_000;
 
 // The copy's files a name may stand in.
-export const CLAIM_EXTENSIONS = ['.php', '.js', '.json', '.inc', '.module', '.html', '.txt', '.xml', '.yml', '.yaml'];
+const CLAIM_EXTENSIONS = ['.php', '.js', '.json', '.inc', '.module', '.html', '.txt', '.xml', '.yml', '.yaml'];
 export const CLAIM_FILE_LIMIT_BYTES = 8 * 1024 * 1024;
 
 export const keyOf = (name) => name.slice(0, NAME_KEY_LENGTH);
@@ -72,13 +72,13 @@ const claimFiles = function* claimFiles(entries) {
   }
 };
 
-// The search over one file after another, each fed in pieces: the last NAME_KEY_LENGTH - 1
-// characters of a piece are carried into the next, so a key cut in two is found, and nothing is
-// carried from one file into the next. Text is one character per byte, as the dump is read
-// (TextDecoder's "latin1" is windows-1252, which keeps no state between pieces). Exported for the
-// test that cuts a file anywhere.
+// Text is one character per byte, as the dump is read (TextDecoder's "latin1" is windows-1252,
+// which keeps no state between pieces).
 const SINGLE_BYTE = new TextDecoder('latin1');
 
+// The search over one file after another, each fed in pieces: the last NAME_KEY_LENGTH - 1
+// characters of a piece are carried into the next, so a key cut in two is found, and nothing is
+// carried from one file into the next. Exported for the test that cuts a file anywhere.
 export const createPieceSearch = (keys) => {
   const search = createKeySearch(new Set(keys));
   let carry = '';

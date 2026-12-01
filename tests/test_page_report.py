@@ -402,7 +402,7 @@ ROW_WITH_A_LOGIN = (
 )
 
 
-def downloaded_json(page, tmp_path) -> dict:
+def downloaded_json(page: Page, tmp_path: Path) -> dict:
     with page.expect_download() as started:
         page.click('[data-scanner="download-json"]')
     target = tmp_path / "report.json"

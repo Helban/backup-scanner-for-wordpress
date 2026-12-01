@@ -120,8 +120,8 @@ The report can be copied as text or downloaded as JSON. Unless you switch maskin
 addresses in it are masked (`j***@example.com`), and the rows a database finding would quote, with
 what they decode to, are left out; the finding keeps its place in the dump. A file name or a quoted
 line can carry somebody's address, a database row a login or a password hash, and reports get
-pasted into tickets. Masked or not, the report holds no byte of the archive beyond what the page
-shows.
+pasted into tickets. Masked or not, the report quotes the archive only where a finding does; the
+page draws the first 600 findings, and the rest are in the report alone.
 
 The button "Show me on an example" builds a small copy in the browser and scans it like any
 file: a "photo" that starts like a Windows program (two letters and zeros), a mu-plugin whose

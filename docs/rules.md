@@ -809,7 +809,8 @@ hash taken for zlib the quote and the decoded bytes can give back the whole hash
 beside it. That is why the exported report, masked by default, leaves out the quote and the bytes
 of every finding about the database and keeps only their place; with masking off, it holds them
 as the page shows them. A masked report still names some values from a dump, though it quotes no
-row: an option's name, script hosts, missing plugin folders and the site's own hosts.
+row: a table's name, an option's name, script hosts, missing plugin folders and the site's own
+hosts.
 Masking also covers an address whose domain a quoted line cuts short.
 
 A long base64 text alone is not a finding, and that is narrow on purpose. The dumps of the test

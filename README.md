@@ -93,7 +93,8 @@ and fails if the marker shows up in any request
   A finding about a file kept as base64 gives the place of the first such row in the dump and
   quotes up to 60 bytes before the base64. It also shows the first bytes the base64 decodes to,
   and for zlib what the trial unpacked, so the row can be found and checked by hand. A row can
-  hold a login or a password hash, so the masked report keeps only the place.
+  hold a login or a password hash, so the page draws the quote and the bytes only after a click,
+  and the masked report keeps only the place.
   ([details](docs/rules.md#the-database))
 - Files from attacks described in public, matched by SHA-256 (`scanner/indicators.js`). The
   zip the original attack was sent in is on the list too, found in the copy or as the file you
@@ -112,7 +113,10 @@ into "nothing found", and a result with no findings is not shown in green or cal
 Under the verdict the page says what the result rests on: what was compared with
 wordpress.org and what only the rules judged, how many of the red findings come from rules
 alone (a rule can be wrong about honest code, a failed comparison cannot), and which files
-always run. A finding from code or from a settings file shows the line it points at. A file
+always run. A finding from code or from a settings file shows the line it points at. A finding
+about the database keeps its quote behind the button "Show the database quote": the row goes into
+the page on that click and leaves it on the next, so a saved page or a screenshot of the result
+holds no row unless you showed it. A file
 with a red finding shows its SHA-256, so it can be looked up or reported without handing the
 file to anyone; a finding inside a zip found in the copy shows the hash of that zip.
 

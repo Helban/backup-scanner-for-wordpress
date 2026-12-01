@@ -950,4 +950,6 @@ export const UI_TEXT = {
   copyRefused: 'The browser refused access to the clipboard. The report is in the box below: select it and copy it by hand.',
   logShow: 'Show the whole log',
   logHide: 'Show less of the log',
+  quoteShow: 'Show the database quote',
+  quoteHide: 'Hide the database quote',
 };

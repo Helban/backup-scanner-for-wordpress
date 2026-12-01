@@ -53,11 +53,12 @@ export const shownBytesLines = (params) => [
 // What a finding about the database quotes from it: the row and what the row's base64 decodes or
 // unpacks to. A row can hold a login, an address or a password hash that its decoded bytes give
 // back whole, so a masked report leaves these out and keeps the place, where the visitor finds the
-// row in their own dump.
+// row in their own dump. The page draws them only on request, for the same reason.
 const ROW_QUOTES = new Set(['excerpt', 'decoded', 'unpacked']);
+export const quotesDatabaseRow = (finding) => finding.rule.startsWith('db.');
 const findingsToExport = (report, options) => (options.maskAddresses ? report.findings.map(withoutRowQuotes) : report.findings);
 const withoutRowQuotes = (finding) => (
-  finding.rule.startsWith('db.')
+  quotesDatabaseRow(finding)
     ? { ...finding, params: Object.fromEntries(Object.entries(finding.params).filter(([name]) => !ROW_QUOTES.has(name))) }
     : finding
 );

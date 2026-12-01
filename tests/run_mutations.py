@@ -371,8 +371,57 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
     ),
     Mutation(
         "the page leaves the bytes out", "scanner/page-view.js",
-        "  for (const line of shownBytesLines(finding.params)) reason.append(textElement('code', 'finding-excerpt', line));\n", "",
-        ("test_page_report.py::test_a_masked_report_keeps_the_place_of_a_database_row_but_not_the_row",),
+        "const quoted = [...(excerpt === '' ? [] : [excerpt]), ...shownBytesLines(finding.params)];",
+        "const quoted = [...(excerpt === '' ? [] : [excerpt])];",
+        ("test_page_report.py::test_the_page_draws_a_database_row_only_while_the_visitor_asks_for_it",),
+    ),
+    Mutation(
+        "the page draws a database row on load", "scanner/page-view.js",
+        "if (quoted.length > 0 && quotesDatabaseRow(finding)) reason.append(", "if (false) reason.append(",
+        (
+            "test_page_report.py::test_the_page_draws_a_database_row_only_while_the_visitor_asks_for_it",
+            "test_page_report.py::test_no_kind_of_database_row_is_drawn_before_it_is_asked_for",
+        ),
+    ),
+    Mutation(
+        "no finding is taken for a database row", "scanner/report-export.js",
+        "export const quotesDatabaseRow = (finding) => finding.rule.startsWith('db.');", "export const quotesDatabaseRow = (finding) => false;",
+        (
+            "test_page_report.py::test_the_page_draws_a_database_row_only_while_the_visitor_asks_for_it",
+            "test_page_report.py::test_no_kind_of_database_row_is_drawn_before_it_is_asked_for",
+        ),
+    ),
+    Mutation(
+        "every finding is taken for a database row", "scanner/report-export.js",
+        "export const quotesDatabaseRow = (finding) => finding.rule.startsWith('db.');", "export const quotesDatabaseRow = (finding) => true;",
+        ("test_page_report.py::test_a_quoted_line_of_code_is_drawn_without_asking",),
+    ),
+    Mutation(
+        "a hidden quote stays in the page", "scanner/page-view.js", "    for (const line of shown) line.remove();\n", "",
+        ("test_page_report.py::test_the_page_draws_a_database_row_only_while_the_visitor_asks_for_it",),
+    ),
+    Mutation(
+        "the button shows nothing", "scanner/page-view.js", "shown = isShown ? [] : quoted.map(quoteElement);", "shown = [];",
+        (
+            "test_page_report.py::test_the_page_draws_a_database_row_only_while_the_visitor_asks_for_it",
+            "test_page_report.py::test_no_kind_of_database_row_is_drawn_before_it_is_asked_for",
+        ),
+    ),
+    Mutation(
+        "the button never says it is open", "scanner/page-view.js", "    toggle.setAttribute('aria-expanded', String(!isShown));\n", "",
+        ("test_page_report.py::test_the_page_draws_a_database_row_only_while_the_visitor_asks_for_it",),
+    ),
+    Mutation(
+        "the button keeps its first label", "scanner/page-view.js",
+        "    toggle.textContent = isShown ? UI_TEXT.quoteShow : UI_TEXT.quoteHide;\n", "",
+        (
+            "test_page_report.py::test_the_page_draws_a_database_row_only_while_the_visitor_asks_for_it",
+            "test_page_report.py::test_the_polish_page_offers_the_database_quote_in_polish",
+        ),
+    ),
+    Mutation(
+        "the Polish button speaks English", "scanner/messages-pl.js", "  quoteShow: 'Pokaż cytat z bazy',", "  quoteShow: 'Show the database quote',",
+        ("test_page_report.py::test_the_polish_page_offers_the_database_quote_in_polish",),
     ),
     Mutation(
         "a cut address left unmasked", "scanner/report-export.js", "const isCut = text[end] === CUT_MARK;", "const isCut = false;",
@@ -4047,8 +4096,11 @@ MUTATIONS: list[Mutation] = [
         ("test_page_report.py::test_masking_keeps_everything_but_the_name_before_the_at_sign",),
     ),
     Mutation(
-        "the line of a finding not drawn", PAGE_VIEW, "if (excerpt !== '') reason.append(", "if (false) reason.append(",
-        ("test_page_report.py::test_a_code_finding_is_drawn_with_its_line_and_a_red_file_with_its_hash",),
+        "the line of a finding not drawn", PAGE_VIEW, "  else reason.append(...quoted.map(quoteElement));\n", "",
+        (
+            "test_page_report.py::test_a_code_finding_is_drawn_with_its_line_and_a_red_file_with_its_hash",
+            "test_page_report.py::test_a_quoted_line_of_code_is_drawn_without_asking",
+        ),
     ),
     Mutation(
         "the hash of a red file not drawn", PAGE_VIEW, "if (sha256 !== undefined) row.append(", "if (false) row.append(",

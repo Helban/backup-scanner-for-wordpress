@@ -267,6 +267,7 @@ body {
 }
 
 .log-toggle,
+.quote-toggle,
 .example,
 .export button {
   margin: 0.6rem 0.5rem 0 0;
@@ -277,6 +278,12 @@ body {
   color: var(--ink);
   font: inherit;
   cursor: pointer;
+}
+
+/* A reason is a grid; the button keeps its own width instead of spanning the row. */
+.quote-toggle {
+  justify-self: start;
+  margin-top: 0.2rem;
 }
 
 .option {

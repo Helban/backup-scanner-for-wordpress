@@ -959,4 +959,6 @@ export const UI_TEXT = {
   copyRefused: 'Przeglądarka nie dała dostępu do schowka. Raport jest w polu niżej: zaznacz go i skopiuj ręcznie.',
   logShow: 'Pokaż cały log',
   logHide: 'Zwiń log',
+  quoteShow: 'Pokaż cytat z bazy',
+  quoteHide: 'Ukryj cytat z bazy',
 };

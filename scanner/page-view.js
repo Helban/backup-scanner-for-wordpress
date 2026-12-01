@@ -6,7 +6,7 @@
 // arrives is set as text, never as markup.
 
 import { ADVISORY_TEXT, LIST_TEXT, SEVERITY_LABELS, UI_TEXT, formatCount, placeOf } from './messages.js';
-import { hashesByFinding, shownBytesLines } from './report-export.js';
+import { hashesByFinding, quotesDatabaseRow, shownBytesLines } from './report-export.js';
 import { SEVERITIES } from './rules.js';
 import { displayText } from './sanitize.js';
 
@@ -168,13 +168,35 @@ const addReason = (row, finding) => {
     textElement('span', 'finding-text', finding.text),
   );
   const excerpt = finding.params.excerpt ?? '';
-  if (excerpt !== '') reason.append(textElement('code', 'finding-excerpt', excerpt));
-  for (const line of shownBytesLines(finding.params)) reason.append(textElement('code', 'finding-excerpt', line));
+  const quoted = [...(excerpt === '' ? [] : [excerpt]), ...shownBytesLines(finding.params)];
+  if (quoted.length > 0 && quotesDatabaseRow(finding)) reason.append(rowQuoteToggle(quoted));
+  else reason.append(...quoted.map(quoteElement));
   const reasons = row.querySelector('.finding-reasons');
   const lighter = Array.from(reasons.children).find((listed) => rankOf(listed.dataset.severity) > rankOf(finding.severity));
   reasons.insertBefore(reason, lighter ?? null);
   // A weight per reason says something only when the reasons of one file differ in weight.
   row.dataset.mixed = String(new Set(Array.from(reasons.children, (listed) => listed.dataset.severity)).size > 1);
+};
+
+const quoteElement = (line) => textElement('code', 'finding-excerpt', line);
+
+// A database row can hold a login and a password hash that the decoded bytes give back whole. The
+// quote goes into the page only when the visitor asks for it and leaves it when they hide it again,
+// so a saved page or a shared screen of the result does not carry it by default.
+const rowQuoteToggle = (quoted) => {
+  const toggle = textElement('button', 'quote-toggle', UI_TEXT.quoteShow);
+  toggle.type = 'button';
+  toggle.setAttribute('aria-expanded', 'false');
+  let shown = [];
+  toggle.addEventListener('click', () => {
+    const isShown = shown.length > 0;
+    for (const line of shown) line.remove();
+    shown = isShown ? [] : quoted.map(quoteElement);
+    toggle.after(...shown);
+    toggle.setAttribute('aria-expanded', String(!isShown));
+    toggle.textContent = isShown ? UI_TEXT.quoteShow : UI_TEXT.quoteHide;
+  });
+  return toggle;
 };
 
 const countUndrawn = (view, findings) => {

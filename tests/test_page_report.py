@@ -413,14 +413,41 @@ def downloaded_json(page: Page, tmp_path: Path) -> dict:
 def test_a_masked_report_keeps_the_place_of_a_database_row_but_not_the_row(scan, page, tmp_path):
     page.add_init_script(CLIPBOARD_THAT_KEEPS)
     scan(site_with_database(ROW_WITH_A_LOGIN)())
-    page_lines = page.locator('[data-scanner="findings"] .finding-excerpt').all_text_contents()
-    assert any("'jsmith'" in line for line in page_lines)
-    assert "unpacked: <?php eval($_POST['x']);" in page_lines
     copied = copy_report(page)
     [found] = [entry for entry in downloaded_json(page, tmp_path)["findings"] if entry["rule"] == "db.encoded_compressed"]
     assert set(found["params"]) == {"table", "offset"}
     assert "jsmith" not in copied and "decoded:" not in copied and "unpacked:" not in copied
     assert "bytes into the dump" in copied
+
+
+def drawn_page(page: Page) -> str:
+    return page.evaluate("() => document.documentElement.textContent")
+
+
+def test_the_page_draws_a_database_row_only_while_the_visitor_asks_for_it(scan, page):
+    """A saved page or a shared screen of the result carries no row unless the visitor showed it."""
+    scan(site_with_database(ROW_WITH_A_LOGIN)())
+    toggle = page.locator('[data-scanner="findings"] .quote-toggle')
+    quotes = page.locator('[data-scanner="findings"] .finding-excerpt')
+    assert "jsmith" not in drawn_page(page) and "\\xda" not in drawn_page(page)
+    assert (toggle.text_content(), toggle.get_attribute("aria-expanded")) == ("Show the database quote", "false")
+    toggle.click()
+    shown = quotes.all_text_contents()
+    assert any("'jsmith'" in line for line in shown)
+    assert "unpacked: <?php eval($_POST['x']);" in shown
+    assert any(line.startswith("decoded: x\\xda") for line in shown)
+    assert (toggle.text_content(), toggle.get_attribute("aria-expanded")) == ("Hide the database quote", "true")
+    toggle.click()
+    assert quotes.count() == 0
+    assert "jsmith" not in drawn_page(page)
+    assert toggle.get_attribute("aria-expanded") == "false"
+
+
+def test_a_quoted_line_of_code_is_drawn_without_asking(scan, page):
+    """Only database rows wait for a click: a line of PHP is the copy's code, not somebody's data."""
+    scan(craft_zip([*site(), Member(MU_PLUGIN, code("exec($target);"))]))
+    assert "exec($target);" in page.locator('[data-scanner="findings"] .finding-excerpt').all_text_contents()
+    assert page.locator('[data-scanner="findings"] .quote-toggle').count() == 0
 
 
 # One dump per kind of database finding that quotes a row: a masked report keeps the place of each
@@ -443,6 +470,18 @@ def test_a_masked_report_quotes_no_database_row_of_any_kind(kind, scan, page, tm
     assert [entry["rule"] for entry in database if ROW_QUOTES & set(entry["params"])] == []
     assert any("offset" in entry["params"] for entry in database)
     assert "INSERT INTO" not in copied and "decoded:" not in copied
+
+
+@pytest.mark.parametrize("kind", list(ROW_FINDING_ARCHIVES))
+def test_no_kind_of_database_row_is_drawn_before_it_is_asked_for(kind, scan, page):
+    scan(ROW_FINDING_ARCHIVES[kind]())
+    quotes = page.locator('[data-scanner="findings"] .finding-excerpt')
+    before = drawn_page(page)
+    assert quotes.count() == 0
+    page.locator('[data-scanner="findings"] .quote-toggle').first.click()
+    shown = quotes.all_text_contents()
+    assert shown != []
+    assert [line for line in shown if line in before] == []
 
 
 def test_a_masked_report_keeps_the_quoted_line_of_code(scan, page, tmp_path):
@@ -546,6 +585,17 @@ def scan_in_polish(page: Page, site_url: str, archive_path: Path) -> None:
     page.evaluate(REPORT_HOOK)
     page.set_input_files('[data-scanner="input"]', str(archive_path))
     page.evaluate(REPORT_OR_TIMEOUT, SCAN_TIMEOUT_MS)
+
+
+def test_the_polish_page_offers_the_database_quote_in_polish(page, site_url, tmp_path):
+    archive = tmp_path / "backup.zip"
+    archive.write_bytes(site_with_database(ROW_WITH_A_LOGIN)())
+    scan_in_polish(page, site_url, archive)
+    toggle = page.locator('[data-scanner="findings"] .quote-toggle')
+    assert toggle.text_content() == "Pokaż cytat z bazy"
+    toggle.click()
+    assert toggle.text_content() == "Ukryj cytat z bazy"
+    assert "po rozpakowaniu: <?php eval($_POST['x']);" in page.locator('[data-scanner="findings"] .finding-excerpt').all_text_contents()
 
 
 def test_the_polish_page_speaks_polish(page, site_url, tmp_path):

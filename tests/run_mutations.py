@@ -603,7 +603,7 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
             ),
             (
                 "too many named streams handed on anyway", TRIAL_RESUME,
-                "  if (budget.hits.length > MAX_REPLAYS) return { untried: null, before: 0, hits: [] };\n", "",
+                "if (budget.hits.length > MAX_REPLAYS || resumeFailed(budget)) return", "if (resumeFailed(budget)) return",
                 ("test_a_copy_with_more_named_dumps_than_can_be_sent_is_scanned_but_not_resumed",),
             ),
             (
@@ -723,8 +723,33 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
             ),
             (
                 "the resumed pass not said so under the verdict", "scanner/main.js",
-                "  if (report.trialsResumedAt !== null) lines.push(SUMMARY_TEXT.trialsResumed(report.trialsResumedAt));\n", "",
+                "  if (report.trialsResumedAt !== null && resumedCleanly) lines.push(SUMMARY_TEXT.trialsResumed(report.trialsResumedAt));\n", "",
                 ("test_the_next_pass_tries_the_stream_the_spent_budget_left_untried",),
+            ),
+            (
+                "a failed resume said to have resumed", "scanner/main.js",
+                "if (report.trialsResumedAt !== null && resumedCleanly) lines.push(", "if (report.trialsResumedAt !== null) lines.push(",
+                ("test_a_file_that_reads_differently_is_said_not_to_be_resumed[one candidate more before the stop]",),
+            ),
+            (
+                "a failed resume hands its stop on", TRIAL_RESUME,
+                "if (budget.hits.length > MAX_REPLAYS || resumeFailed(budget)) return", "if (budget.hits.length > MAX_REPLAYS) return",
+                ("test_a_file_that_reads_differently_is_said_not_to_be_resumed[one candidate more before the stop]",),
+            ),
+            (
+                "more candidates before the stop accepted", TRIAL_RESUME,
+                " && budget.met - 1 === budget.expectedBefore;", " && budget.met - 1 >= budget.expectedBefore;",
+                ("test_a_file_that_reads_differently_is_said_not_to_be_resumed[one candidate fewer before the stop]",),
+            ),
+            (
+                "the count before the stop starts again in each dump", DATABASE,
+                "    zlibTrials.dump = index;\n", "    zlibTrials.dump = index;\n    zlibTrials.met = 0;\n",
+                ("test_the_count_before_the_stop_runs_across_the_dumps",),
+            ),
+            (
+                "every run after the stop taken for the stop", TRIAL_RESUME,
+                "  if (!budget.isStopReached) {\n", "  {\n",
+                ("test_every_pass_starts_where_the_one_before_stopped",),
             ),
             (
                 "a dump dropped alone resumes from nothing", "scanner/engine.js",

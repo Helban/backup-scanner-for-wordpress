@@ -782,7 +782,10 @@ The places hold only while the file reads the same way. A file changed between p
 whose stream breaks at a byte that depends on how the browser cut it into pieces, can move them.
 So a pass also hands on how many runs it met before the stop, and the next pass checks that it
 meets the same number and then a run exactly at the stop. When it does not, the report gets a
-"Not checked" line saying the trials could not be resumed and the file should be scanned anew.
+"Not checked" line saying the trials could not be resumed and the file should be scanned anew, and
+the pass offers no further one: a pass after it would match this pass's places and lose the runs
+skipped on trust. The check counts the runs and does not compare them, so a file changed between
+passes in a way that keeps the count and the place of the stop is resumed without a word.
 
 A pass moves the stop by 1,024 candidates, and a copy built against the trial can hold far more:
 the decoy row the tests use is 85 bytes, so 100 MB of it is about 1.2 million candidates, or about

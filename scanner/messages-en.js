@@ -572,7 +572,7 @@ const FINDING_TEXT = new Map([
     + `so the scanner stopped trying them, and from then on it did not look for zlib data in this dump. The first one it did not try starts ${placeInDump(params)}.`
   )],
   ['db.trials_not_resumed', (params) => (
-    `This pass was to resume the zlib trials at the run the previous pass stopped at (it started ${placeInDump(params)}), but did not find it there. `
+    `This pass was to resume the zlib trials at the run the previous pass stopped at (it started ${placeInDump(params)}), but the runs it met up to there did not match the previous pass. `
     + 'The scanner reads the file differently than before: the file changed, or a damaged dump ends at a different byte. '
     + 'The runs the previous pass tried were not tried again, so scan the file anew to check them.'
   )],

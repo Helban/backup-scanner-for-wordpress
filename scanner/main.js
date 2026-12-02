@@ -29,6 +29,7 @@ const ADVISORY_FAILURES = new Set(['network', 'unavailable', 'request_limit', 'b
 // Findings of these rule families come from rules applied to code that no official release
 // exists for. They can be wrong about honest code in a way a failed comparison cannot.
 const RULE_ONLY_FAMILIES = ['loaded.', 'unproven.'];
+const RESUME_FAILED_RULE = 'db.trials_not_resumed';
 
 // With Trusted Types enforced, a worker can only be started from a URL this policy returns,
 // and the policy returns exactly one. It defines no way to produce HTML or script text, so
@@ -372,7 +373,9 @@ const summaryLines = (report) => {
   const ruleOnlyRed = ruleOnly.reduce((total, finding) => total + weightOf(finding), 0);
   if (ruleOnlyRed > 0) lines.push(SUMMARY_TEXT.ruleOnlyRed(ruleOnlyRed, report.counts.red, filesHolding(ruleOnly)));
   if (report.loadedCode.total > 0) lines.push(SUMMARY_TEXT.loadedCode(report.loadedCode.total, report.loadedCode.files.length));
-  if (report.trialsResumedAt !== null) lines.push(SUMMARY_TEXT.trialsResumed(report.trialsResumedAt));
+  // A pass that failed to resume says so in its finding; the line would claim the runs before were tried.
+  const resumedCleanly = !report.findings.some((finding) => finding.rule === RESUME_FAILED_RULE);
+  if (report.trialsResumedAt !== null && resumedCleanly) lines.push(SUMMARY_TEXT.trialsResumed(report.trialsResumedAt));
   if (report.counts.red === 0) lines.push(SUMMARY_TEXT.container);
   return lines;
 };

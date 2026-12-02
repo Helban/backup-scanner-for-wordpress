@@ -121,8 +121,11 @@ def test_candidates_before_the_stop_are_left_alone_unless_they_named_zlib_data(p
 def test_every_pass_starts_where_the_one_before_stopped(scan, page):
     dump = ZLIB_BAIT_ROW * (2 * ZLIB_BUDGET + 1) + REAL_STREAM
     offsets = [params_of(scan(site_with_database(dump)()), UNTRIED)[0]["offset"]]
-    offsets.append(params_of(resume_and_wait(page), UNTRIED)[0]["offset"])
+    second = resume_and_wait(page)
+    offsets.append(params_of(second, UNTRIED)[0]["offset"])
     third = resume_and_wait(page)
+    # Many runs follow the stop in both resumed passes; only the first of them is the stop.
+    assert params_of(second, NOT_RESUMED) == params_of(third, NOT_RESUMED) == []
     bait = len(ZLIB_BAIT_ROW)
     assert offsets[1] - offsets[0] == ZLIB_BUDGET * bait
     [named] = params_of(third, NAMED)
@@ -230,6 +233,7 @@ def test_the_dump_name_in_the_offer_passes_the_display_sanitizer(scan, page):
 RESTART = "pass.restart(file, { at: untried, before, hits, path });"
 MISPLACED_STOPS = {
     "one candidate more before the stop": "pass.restart(file, { at: untried, before: before + 1, hits, path });",
+    "one candidate fewer before the stop": "pass.restart(file, { at: untried, before: before - 1, hits, path });",
     "the stop a byte earlier": "pass.restart(file, { at: { ...untried, offset: untried.offset - 1 }, before, hits, path });",
     "the stop in a dump the copy lacks": "pass.restart(file, { at: { ...untried, dump: untried.dump + 5 }, before, hits, path });",
 }
@@ -245,18 +249,41 @@ def scan_on(page: Page, url: str, archive: Path) -> dict:
 
 @pytest.mark.parametrize("misplaced", list(MISPLACED_STOPS))
 def test_a_file_that_reads_differently_is_said_not_to_be_resumed(misplaced, page, tmp_path):
+    """The failed pass spends its own budget too, so it has a stop it could wrongly hand on."""
     archive = tmp_path / "backup.zip"
-    dump = ZLIB_BAIT_ROW * ZLIB_BUDGET + REAL_STREAM
+    dump = ZLIB_BAIT_ROW * (2 * ZLIB_BUDGET) + REAL_STREAM
     archive.write_bytes(site_with_database(dump)())
     site = copy_site(tmp_path / "site", {"scanner/main.js": (RESTART, MISPLACED_STOPS[misplaced])})
     with ScannerServer(site) as server:
         scan_on(page, server.url, archive)
         second = resume_and_wait(page)
+        offered = page.locator(RESUME).count()
         page.goto("about:blank")
     [failed] = [finding for finding in second["findings"] if finding["rule"] == NOT_RESUMED]
     assert failed["severity"] == "not_checked"
     expected_path = "" if misplaced == "the stop in a dump the copy lacks" else "database.sql"
     assert failed["path"] == expected_path
+    # A pass after a failed resume would match this one's places and forget what was skipped.
+    assert offered == 0
+    assert not any("resumed the zlib trials" in line for line in second["summary"])
+
+
+KEEP_TRIALS = "trials = { ...event, path: displayText(event.path, REPORT_TEXT_LIMIT) };"
+
+
+def test_the_count_before_the_stop_runs_across_the_dumps(page, tmp_path):
+    """Ten decoys in the first dump, the rest of the budget in the second: the stop has all 1,024
+    tried runs before it, so a dump read differently anywhere before the stop changes the count."""
+    archive = tmp_path / "backup.zip"
+    archive.write_bytes(site_with_database(ZLIB_BAIT_ROW * 10, Member("second.sql", ZLIB_BAIT_ROW * (ZLIB_BUDGET + 10) + REAL_STREAM))())
+    site = copy_site(tmp_path / "site", {"scanner/main.js": (KEEP_TRIALS, f"{KEEP_TRIALS} window.lastTrials = trials;")})
+    with ScannerServer(site) as server:
+        scan_on(page, server.url, archive)
+        trials = page.evaluate("() => window.lastTrials")
+        second = resume_and_wait(page)
+        page.goto("about:blank")
+    assert (trials["path"], trials["before"]) == ("second.sql", ZLIB_BUDGET)
+    assert params_of(second, NOT_RESUMED) == []
 
 
 def test_a_pass_that_ends_before_its_report_offers_no_next(page, tmp_path):

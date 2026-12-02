@@ -569,7 +569,7 @@ const FINDING_TEXT = new Map([
     + `Skaner przestał je sprawdzać i od tego miejsca nie szukał danych zlib w tym zrzucie. Pierwszy niesprawdzony ciąg zaczyna się ${placeInDump(params)}.`
   )],
   ['db.trials_not_resumed', (params) => (
-    `Ten przebieg miał wznowić próby zlib od ciągu, na którym zatrzymał się poprzedni (zaczynał się ${placeInDump(params)}), ale go tam nie znalazł. `
+    `Ten przebieg miał wznowić próby zlib od ciągu, na którym zatrzymał się poprzedni (zaczynał się ${placeInDump(params)}), ale ciągi przed tym miejscem nie zgadzają się z tymi z poprzedniego przebiegu. `
     + 'Skaner odczytuje plik inaczej niż wcześniej: plik się zmienił albo uszkodzony zrzut kończy się w innym bajcie. '
     + 'Ciągów sprawdzonych w poprzednim przebiegu nie sprawdził ponownie, więc zeskanuj plik od nowa.'
   )],

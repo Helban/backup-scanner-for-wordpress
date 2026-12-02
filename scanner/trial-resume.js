@@ -67,11 +67,12 @@ export const noteUntried = (budget, offset) => {
 // A resumed pass that did not meet the candidates of the pass before up to the stop, and the stop.
 export const resumeFailed = (budget) => budget.resumeAt !== null && !budget.isStopMatched;
 
-// What the page keeps for the next pass: where the trials stopped (null when they did not, or when
-// the findings to replay are too many to send), how many candidates came before that, and where
-// they named zlib data.
+// What the page keeps for the next pass: where the trials stopped (null when they did not, when the
+// findings to replay are too many to send, or when this pass failed to resume, since a pass after
+// it would match this pass's places and forget the runs skipped on trust), how many candidates came
+// before that, and where they named zlib data.
 export const trialOutcome = (budget) => {
-  if (budget.hits.length > MAX_REPLAYS) return { untried: null, before: 0, hits: [] };
+  if (budget.hits.length > MAX_REPLAYS || resumeFailed(budget)) return { untried: null, before: 0, hits: [] };
   return { untried: budget.untried, before: budget.untriedBefore, hits: budget.hits };
 };
 

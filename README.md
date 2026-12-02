@@ -153,8 +153,11 @@ ones.
   up, zlib is no longer looked for, and each dump left unchecked that way says so. A button under
   the verdict then scans the file again with a fresh budget that starts at the first run left
   untried; the whole copy is read again, since a packed dump cannot be entered in the middle.
-  Each pass moves on by 1,024 candidates, so a copy built with a million decoys needs over a
-  thousand passes, and a file that no longer reads the same way is reported instead of resumed. A dump packed any
+  Each pass moves on by 1,024 candidates, so a copy built with a million decoys needs nearly a
+  thousand passes. A pass checks that it meets as many runs before the stop as the pass before,
+  and then a run at the stop; when it does not, it says the trials could not be resumed and
+  offers no further pass. It counts those runs and does not compare them, so a file changed
+  between passes in a way that keeps the count and the stop is not caught. A dump packed any
   other way than gzip is not read: inside a zip (`.sql.zip`) it is only named, and `.sql.bz2`
   or UpdraftPlus's encrypted `.gz.crypt` is not opened.
 - Encrypted or unknown base64 kept in an option, when a file of the copy names the start of the
@@ -264,8 +267,8 @@ every one of those tests on the untouched scanner and stops if any fails there: 
 fails anyway would make every mutation it guards look caught.
 
 `SCANNER_BROWSER=firefox` or `webkit` runs the same suite there. Measured on 2026-12-02 with
-Chromium 151, Firefox 153 and WebKit 26.5: 899 tests pass in all three (the one live test is
-off by default), and 1,083 of 1,083 mutations are caught. The same suite can be pointed at a site
+Chromium 151, Firefox 153 and WebKit 26.5: 901 tests pass in all three (the one live test is
+off by default), and 1,088 of 1,088 mutations are caught. The same suite can be pointed at a site
 that carries the scanner, with that site's own header rules (`SCANNER_SITE_ROOT`,
 `SCANNER_PAGE_PATH` and `SCANNER_SERVED`, described in `tests/serve.py`); the pages at
 helban.dev are tested that way before a release. The tests never reach wordpress.org or

@@ -560,8 +560,8 @@ const checkDatabase = async (copy, site, emit) => {
 };
 
 // Where the zlib trials stopped, named by the dump's path so the page can say where it resumes.
-const emitTrials = (emit, dumps, { untried, hits }) => {
-  emit({ type: 'trials', path: untried === null ? '' : dumps[untried.dump].name, untried, hits });
+const emitTrials = (emit, dumps, { untried, before, hits }) => {
+  emit({ type: 'trials', path: untried === null ? '' : dumps[untried.dump].name, untried, before, hits });
 };
 
 // Server settings: .htaccess, .user.ini and php.ini that no official release proved, read whole.

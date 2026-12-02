@@ -141,6 +141,7 @@ CONFIG_RULES = "scanner/config-rules.js"
 DATABASE = "scanner/database.js"
 GUNZIP = "scanner/gunzip.js"
 TRIAL_RESUME = "scanner/trial-resume.js"
+RESTART_LINE = "pass.restart(file, { at: untried, before, hits, path });"
 TABLE_TEST = "test_database.py::test_a_file_kept_as_base64_is_named_with_its_table"
 DATABASE_TEST = "test_database.py::"
 CUT_TEST = DATABASE_TEST + "test_a_dump_cut_anywhere_reads_the_same"
@@ -574,7 +575,7 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
         for name, file, find, replace, tests in (
             (
                 "a resumed pass tries every candidate again", TRIAL_RESUME,
-                "if (budget.resumeAt === null || !isBefore(place, budget.resumeAt)) return TRY;", "return TRY;",
+                "  if (isBefore(place, budget.resumeAt)) return", "  if (false) return",
                 ("test_the_next_pass_tries_the_stream_the_spent_budget_left_untried",),
             ),
             (
@@ -593,7 +594,7 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
                 ("test_the_next_pass_tries_the_stream_the_spent_budget_left_untried",),
             ),
             (
-                "the last untried candidate kept instead of the first", TRIAL_RESUME, "budget.untried ??= {", "budget.untried = {",
+                "the last untried candidate kept instead of the first", TRIAL_RESUME, "  if (budget.untried !== null) return;\n", "",
                 ("test_every_pass_starts_where_the_one_before_stopped",),
             ),
             (
@@ -602,17 +603,96 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
             ),
             (
                 "too many named streams handed on anyway", TRIAL_RESUME,
-                "  if (budget.hits.length > MAX_REPLAYS) return { untried: null, hits: [] };\n", "",
+                "  if (budget.hits.length > MAX_REPLAYS) return { untried: null, before: 0, hits: [] };\n", "",
                 ("test_a_copy_with_more_named_dumps_than_can_be_sent_is_scanned_but_not_resumed",),
             ),
             (
                 "a resume of any shape read", TRIAL_RESUME,
-                "  if (raw === null || typeof raw !== 'object' || !isPlace(raw.at)) return null;\n", "  if (raw === null) return null;\n",
+                "  if (raw === null || typeof raw !== 'object' || !isPlace(raw.at) || !isCount(raw.before)) return null;\n", "  if (raw === null) return null;\n",
                 ("test_the_worker_reads_only_a_resume_of_the_shape_it_sent",),
             ),
             (
-                "a negative dump index read", TRIAL_RESUME, "Number.isSafeInteger(place.dump) && place.dump >= 0", "Number.isSafeInteger(place.dump)",
+                "a negative dump index read", TRIAL_RESUME,
+                "const isCount = (field) => Number.isSafeInteger(field) && field >= 0;", "const isCount = (field) => Number.isSafeInteger(field);",
                 ("test_the_worker_reads_only_a_resume_of_the_shape_it_sent",),
+            ),
+            (
+                "a resume without the count before the stop read", TRIAL_RESUME, " || !isCount(raw.before)) return null;", ") return null;",
+                ("test_the_worker_reads_only_a_resume_of_the_shape_it_sent",),
+            ),
+            (
+                "the count before the stop not compared", TRIAL_RESUME, " && budget.met - 1 === budget.expectedBefore;", ";",
+                ("test_a_file_that_reads_differently_is_said_not_to_be_resumed[one candidate more before the stop]",),
+            ),
+            (
+                "the stop's place not compared", TRIAL_RESUME, "placeKey(place) === placeKey(budget.resumeAt) && ", "",
+                ("test_a_file_that_reads_differently_is_said_not_to_be_resumed[the stop a byte earlier]",),
+            ),
+            (
+                "a stop never reached taken as found", TRIAL_RESUME,
+                "export const resumeFailed = (budget) => budget.resumeAt !== null && !budget.isStopMatched;",
+                "export const resumeFailed = (budget) => budget.resumeAt !== null && budget.isStopReached && !budget.isStopMatched;",
+                ("test_a_file_that_reads_differently_is_said_not_to_be_resumed[the stop in a dump the copy lacks]",),
+            ),
+            (
+                "the stop's own candidate counted before it", TRIAL_RESUME, "  budget.untriedBefore = budget.met - 1;\n", "  budget.untriedBefore = budget.met;\n",
+                ("test_the_next_pass_tries_the_stream_the_spent_budget_left_untried",),
+            ),
+            (
+                "the same offset in another dump taken for a hit", TRIAL_RESUME,
+                "const placeKey = ({ dump, offset }) => `${dump}:${offset}`;", "const placeKey = ({ offset }) => `${offset}`;",
+                ("test_candidates_before_the_stop_are_left_alone_unless_they_named_zlib_data",),
+            ),
+            (
+                "a failed resume not reported", DATABASE, "  if (resumeFailed(zlibTrials)) {\n", "  if (false) {\n",
+                ("test_a_file_that_reads_differently_is_said_not_to_be_resumed[one candidate more before the stop]",),
+            ),
+            (
+                "the stop named in the first dump", "scanner/engine.js", "path: untried === null ? '' : dumps[untried.dump].name,", "path: untried === null ? '' : dumps[0].name,",
+                ("test_the_stop_is_placed_in_its_own_dump",),
+            ),
+            (
+                "the count before the stop not handed on", "scanner/main.js", RESTART_LINE, RESTART_LINE.replace("before, hits", "before: 0, hits"),
+                ("test_the_next_pass_tries_the_stream_the_spent_budget_left_untried",),
+            ),
+            (
+                "an incomplete pass offers the next", "scanner/main.js", "if (completed && trials?.untried) offerNextPass(trials);", "if (trials?.untried) offerNextPass(trials);",
+                ("test_a_pass_that_ends_before_its_report_offers_no_next",),
+            ),
+            (
+                "the dump's name shown as the worker sent it", "scanner/main.js",
+                "trials = { ...event, path: displayText(event.path, REPORT_TEXT_LIMIT) };", "trials = event;",
+                ("test_the_dump_name_in_the_offer_passes_the_display_sanitizer",),
+            ),
+            (
+                "the resumed pass not said so in the log", "scanner/main.js",
+                "  if (report.trialsResumedAt !== null) log.line(SUMMARY_TEXT.trialsResumed(report.trialsResumedAt));\n", "",
+                ("test_the_next_pass_tries_the_stream_the_spent_budget_left_untried",),
+            ),
+            (
+                "the button answers every click", "scanner/page-view.js",
+                "button.addEventListener('click', onResume, { once: true });", "button.addEventListener('click', onResume);",
+                ("test_a_double_click_starts_one_pass",),
+            ),
+            (
+                "any number of trial hits read", "scanner/protocol.js",
+                "if (!Array.isArray(raw.hits) || raw.hits.length > MAX_LISTED) throw new ProtocolError('bad list of trial hits');",
+                "if (!Array.isArray(raw.hits)) throw new ProtocolError('bad list of trial hits');",
+                ("test_the_page_reads_only_a_trials_message_of_its_shape",),
+            ),
+            (
+                "a place of any type read", "scanner/protocol.js",
+                "return { dump: count(field.dump), offset: count(field.offset) };", "return { dump: field.dump, offset: field.offset };",
+                ("test_the_page_reads_only_a_trials_message_of_its_shape",),
+            ),
+            (
+                "a count before the stop of any type read", "scanner/protocol.js", "before: count(raw.before),", "before: raw.before,",
+                ("test_the_page_reads_only_a_trials_message_of_its_shape",),
+            ),
+            (
+                "the Polish resumed line without its place", "scanner/messages-pl.js",
+                "wznowił próby zlib w ${path}, ${placeInDump(new Map([['offset', offset]]))}. ", "wznowił próby zlib w ${path}. ",
+                ("test_the_polish_page_offers_the_next_pass_in_polish",),
             ),
             (
                 "a resume with too many places read", TRIAL_RESUME, "raw.hits.length > MAX_REPLAYS || ", "",

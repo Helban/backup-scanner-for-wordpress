@@ -134,14 +134,16 @@ const PARSERS = new Map([
       }),
     };
   }],
-  // Where the zlib trials stopped (the first candidate not tried, in the dump at `path`) and where
-  // they named zlib data: what the page hands back to the worker for the next pass.
+  // Where the zlib trials stopped (the first candidate not tried, in the dump at `path`), how many
+  // candidates came before it, and where they named zlib data: what the page hands back to the
+  // worker for the next pass.
   ['trials', (raw) => {
     if (!Array.isArray(raw.hits) || raw.hits.length > MAX_LISTED) throw new ProtocolError('bad list of trial hits');
     return {
       type: 'trials',
       path: text(raw.path),
       untried: raw.untried === null ? null : dumpPlace(raw.untried),
+      before: count(raw.before),
       hits: raw.hits.map(dumpPlace),
     };
   }],

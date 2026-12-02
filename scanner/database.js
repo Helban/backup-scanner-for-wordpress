@@ -32,7 +32,7 @@ import { OPTION_RUN_LETTERS, createOptionRowReader } from './option-rows.js';
 import { candidatesOf, createKeyBook } from './option-names.js';
 import { CLAIM_FILE_LIMIT_BYTES, CLAIM_SEARCH_TIME_MS, NAME_KEY_LENGTH, findUnclaimedKeys, holdsCode } from './unclaimed-options.js';
 import { CUT_MARK, asUtf8, excerptLeadingTo } from './excerpt.js';
-import { REPLAY, TRY, createTrialBudget, noteNamed, noteUntried, planTrial, trialOutcome } from './trial-resume.js';
+import { REPLAY, TRY, createTrialBudget, noteNamed, noteUntried, planTrial, resumeFailed, trialOutcome } from './trial-resume.js';
 
 // Every match is judged with this many characters after it and LOOKBEHIND before it. The tail
 // of one piece is carried into the next, so a match cut in two by the stream is still seen,
@@ -111,6 +111,8 @@ const ESCAPED_BREAK = /\\+[nr]/g;
 // 576-byte head was unpacked, and stalled the scan in WebKit.
 const ZLIB_RULE = 'db.encoded_compressed';
 const ZLIB_UNCHECKED_RULE = 'db.compressed_not_checked';
+// A resumed pass that did not read the file the way the pass before did (trial-resume.js).
+const RESUME_FAILED_RULE = 'db.trials_not_resumed';
 // An honest copy has a candidate once in some 16,384 base64 runs, so this many is a copy built
 // against the trial. It is one budget for the whole copy, not one per dump: a copy can hold any
 // number of dumps. Spent on the costliest candidate measured (32 letters of 15-bit code tables
@@ -173,6 +175,10 @@ export const checkDatabases = async (container, dumps, presentPlugins) => {
     reportDump(container.reporter, { path: entry.name, found: reading.found }, presentPlugins);
     for (const host of reading.found.siteHosts) siteHosts.add(host);
     encodedOptions.push({ path: entry.name, held: reading.found.optionHeld, beyond: reading.found.optionBeyond });
+  }
+  if (resumeFailed(zlibTrials)) {
+    const { dump, offset } = zlibTrials.resumeAt;
+    container.reporter.report(RESUME_FAILED_RULE, dumps[dump]?.name ?? '', { offset });
   }
   await reportUnclaimedOptions(container, encodedOptions, optionKeys);
   return { siteHosts, trials: trialOutcome(zlibTrials) };

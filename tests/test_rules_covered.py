@@ -19,6 +19,9 @@ COVERED_BY_PATCHED_SCANNER = {
     # test_tar.py: a million entries, patched down.
     "tar.too_many_entries",
 }
+# Reached only by a second pass over a file that reads differently from the first
+# (test_trial_resume.py, the pass handed a stop the file does not hold).
+COVERED_BY_TRIAL_RESUME = {"db.trials_not_resumed"}
 
 
 def declared_rules() -> dict[str, str]:
@@ -36,7 +39,9 @@ def sampled_rules() -> dict[str, set[str]]:
 
 
 def test_every_rule_has_a_sample():
-    without_sample = set(declared_rules()) - set(sampled_rules()) - COVERED_IN_PAGE_BEHAVIOUR - COVERED_BY_PATCHED_SCANNER
+    without_sample = (
+        set(declared_rules()) - set(sampled_rules()) - COVERED_IN_PAGE_BEHAVIOUR - COVERED_BY_PATCHED_SCANNER - COVERED_BY_TRIAL_RESUME
+    )
     assert without_sample == set()
 
 

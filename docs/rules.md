@@ -769,13 +769,25 @@ A spent budget can be resumed. Under the verdict the page names the dump and the
 trials stopped, the first run they did not try, with a button "Continue the zlib trials". It
 scans the same file again, and that pass gets a fresh budget that starts at that run. A run is
 placed by its dump, counted in the order the archive lists its dumps, and by the offset of its
-first letter in the dump as unpacked, so the place is the same in every pass over one file. The
-previous pass tried the runs before it: the ones that named zlib data there are tried once more,
-outside the budget, so their findings stand in the new report as well, and the rest are not tried
-again. The whole copy is read again, with every other check and, when the comparison is on,
-its requests, because a packed dump cannot be entered in the middle; only the trials pick up where
-they stopped. The report of such a pass says where it resumed (`trialsResumedAt` in the JSON),
-and each pass that spends its budget offers the next. A copy with more than 300 dumps that named
+first letter in the dump as unpacked. The previous pass tried the runs before it: the ones that
+named zlib data there are tried once more, outside the budget, so their findings stand in the new
+report as well, and the rest are not tried again. The whole copy is read again, with every other
+check and, when the comparison is on, its requests, because a packed dump cannot be entered in the
+middle; only the trials pick up where they stopped. The report of such a pass says where it
+resumed (`trialsResumedAt` in the JSON), and each completed pass that spends its budget offers the
+next. A pass that ends early (a stall, a failure) offers nothing, and the file has to be scanned
+from the start again.
+
+The places hold only while the file reads the same way. A file changed between passes, or a dump
+whose stream breaks at a byte that depends on how the browser cut it into pieces, can move them.
+So a pass also hands on how many runs it met before the stop, and the next pass checks that it
+meets the same number and then a run exactly at the stop. When it does not, the report gets a
+"Not checked" line saying the trials could not be resumed and the file should be scanned anew.
+
+A pass moves the stop by 1,024 candidates, and a copy built against the trial can hold far more:
+the decoy row the tests use is 85 bytes, so 100 MB of it is about 1.2 million candidates, or about
+1,200 passes, each reading the whole copy. Resuming gets past a wall of decoys of
+modest size; past one that large, read the dump by hand. A copy with more than 300 dumps that named
 zlib data is not offered a resume: the places to try again do not fit the message to the worker.
 
 The scanner unpacks only those 64 bytes, so it cannot say what the data holds. `gzdeflate` writes no

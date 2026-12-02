@@ -568,6 +568,11 @@ const FINDING_TEXT = new Map([
     `W tej kopii jest za dużo ciągów base64, które zaczynają się jak dane zlib (prób: ${formatCount(params.get('trials') ?? 0)}). `
     + `Skaner przestał je sprawdzać i od tego miejsca nie szukał danych zlib w tym zrzucie. Pierwszy niesprawdzony ciąg zaczyna się ${placeInDump(params)}.`
   )],
+  ['db.trials_not_resumed', (params) => (
+    `Ten przebieg miał wznowić próby zlib od ciągu, na którym zatrzymał się poprzedni (zaczynał się ${placeInDump(params)}), ale go tam nie znalazł. `
+    + 'Skaner odczytuje plik inaczej niż wcześniej: plik się zmienił albo uszkodzony zrzut kończy się w innym bajcie. '
+    + 'Ciągów sprawdzonych w poprzednim przebiegu nie sprawdził ponownie, więc zeskanuj plik od nowa.'
+  )],
   ['db.snippet_rows', () => 'W bazie są zapisane snippety kodu, które strona wykonuje jako PHP. Przeczytaj każdy, zanim uruchomisz kopię.'],
   ['db.snippet_plugin_active', (params) => {
     // The slugs of the active snippet plugins, joined with ", ".

@@ -571,6 +571,11 @@ const FINDING_TEXT = new Map([
     `In this copy, too many base64 runs start like zlib data (${formatCount(params.get('trials') ?? 0)} were tried), `
     + `so the scanner stopped trying them, and from then on it did not look for zlib data in this dump. The first one it did not try starts ${placeInDump(params)}.`
   )],
+  ['db.trials_not_resumed', (params) => (
+    `This pass was to resume the zlib trials at the run the previous pass stopped at (it started ${placeInDump(params)}), but did not find it there. `
+    + 'The scanner reads the file differently than before: the file changed, or a damaged dump ends at a different byte. '
+    + 'The runs the previous pass tried were not tried again, so scan the file anew to check them.'
+  )],
   ['db.snippet_rows', () => 'The database stores code snippets, which run as PHP on the site. Read every one before you run the copy.'],
   ['db.snippet_plugin_active', (params) => {
     // The slugs of the active snippet plugins, joined with ", ".

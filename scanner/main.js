@@ -202,9 +202,9 @@ const createScan = (file, view, pass) => {
     view.root.dispatchEvent(new CustomEvent('scanner:report', { detail: report }));
   };
 
-  const offerNextPass = ({ path, untried, hits }) => {
+  const offerNextPass = ({ path, untried, before, hits }) => {
     offerTrialResume(view, SUMMARY_TEXT.trialsStopped({ path, offset: untried.offset }), () => {
-      pass.restart(file, { at: untried, hits, path });
+      pass.restart(file, { at: untried, before, hits, path });
     });
   };
 
@@ -327,7 +327,7 @@ const createScan = (file, view, pass) => {
     finish(false);
   }, WATCHDOG_INTERVAL_MS);
 
-  const resume = pass.resume === null ? null : { at: pass.resume.at, hits: pass.resume.hits };
+  const resume = pass.resume === null ? null : { at: pass.resume.at, before: pass.resume.before, hits: pass.resume.hits };
   worker.postMessage({ type: 'scan', file, online: report.online, resume });
   return {
     report,

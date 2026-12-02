@@ -118,6 +118,7 @@ export const RULES = new Map([
   ['db.encoded_archive', 'amber'],
   ['db.encoded_compressed', 'amber'],
   ['db.compressed_not_checked', 'not_checked'],
+  ['db.trials_not_resumed', 'not_checked'],
   ['db.snippet_rows', 'amber'],
   ['db.snippet_plugin_active', 'amber'],
   ['db.active_plugin_missing', 'amber'],

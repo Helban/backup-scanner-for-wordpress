@@ -41,23 +41,27 @@ export const createTrialBudget = (resume = null) => ({
   untriedBefore: 0,
 });
 
-export const planTrial = (budget, offset) => {
+// Counts a candidate met at `offset` of the current dump and, for the first one at or past the stop
+// of a resumed pass, checks it is the stop with the same count before it. Call before planTrial.
+export const meetCandidate = (budget, offset) => {
   const place = { dump: budget.dump, offset };
   budget.met += 1;
-  if (budget.resumeAt === null) return TRY;
-  if (isBefore(place, budget.resumeAt)) return budget.replays.has(placeKey(place)) ? REPLAY : SKIP;
-  if (!budget.isStopReached) {
-    budget.isStopReached = true;
-    budget.isStopMatched = placeKey(place) === placeKey(budget.resumeAt) && budget.met - 1 === budget.expectedBefore;
-  }
-  return TRY;
+  if (budget.resumeAt === null || budget.isStopReached || isBefore(place, budget.resumeAt)) return;
+  budget.isStopReached = true;
+  budget.isStopMatched = placeKey(place) === placeKey(budget.resumeAt) && budget.met - 1 === budget.expectedBefore;
+};
+
+export const planTrial = (budget, offset) => {
+  const place = { dump: budget.dump, offset };
+  if (budget.resumeAt === null || !isBefore(place, budget.resumeAt)) return TRY;
+  return budget.replays.has(placeKey(place)) ? REPLAY : SKIP;
 };
 
 export const noteNamed = (budget, offset) => {
   budget.hits.push({ dump: budget.dump, offset });
 };
 
-// Called for the candidate planTrial was last asked about.
+// Called for the candidate meetCandidate counted last.
 export const noteUntried = (budget, offset) => {
   if (budget.untried !== null) return;
   budget.untried = { dump: budget.dump, offset };

@@ -209,13 +209,13 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
     ),
     Mutation(
         "the second head's trial not counted", DATABASE,
-        "    file = tryZlib(decoded, reading.found.zlibTrials, offset);\n",
-        "    file = tryZlib(decoded, head.start === runStart ? reading.found.zlibTrials : { ...reading.found.zlibTrials }, offset);\n",
+        "    recordTrial(budget, offset, plan, file);\n",
+        "    recordTrial(head.start === runStart ? budget : { ...budget }, offset, plan, file);\n",
         (sample("database_compressed_budget_spent_in_mail"),),
     ),
     Mutation(
         "the trial count runs past the budget", DATABASE,
-        "    budget.spent = Math.min(budget.spent + 1, ZLIB_TRIAL_BUDGET);\n", "    budget.spent += 1;\n",
+        "if (plan === TRY) budget.spent = Math.min(budget.spent + 1, ZLIB_TRIAL_BUDGET);", "if (plan === TRY) budget.spent += 1;",
         (sample("database_compressed_budget_spent_past_it"),),
     ),
     Mutation(
@@ -552,7 +552,7 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
         (sample("database_compressed_budget_spent"), "test_database.py::test_dump_baits_cost_about_what_their_size_costs"),
     ),
     Mutation(
-        "zlib trials not counted", DATABASE, "    budget.spent = Math.min(budget.spent + 1, ZLIB_TRIAL_BUDGET);\n", "",
+        "zlib trials not counted", DATABASE, "  if (plan === TRY) budget.spent = Math.min(budget.spent + 1, ZLIB_TRIAL_BUDGET);\n", "",
         (sample("database_compressed_budget_spent"),),
     ),
     Mutation("the trial budget one too large", DATABASE, "const ZLIB_TRIAL_BUDGET = 1024;", "const ZLIB_TRIAL_BUDGET = 1025;", (sample("database_compressed_budget_spent"),)),
@@ -575,7 +575,7 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
         for name, file, find, replace, tests in (
             (
                 "a resumed pass tries every candidate again", TRIAL_RESUME,
-                "  if (isBefore(place, budget.resumeAt)) return", "  if (false) return",
+                "if (budget.resumeAt === null || !isBefore(place, budget.resumeAt)) return TRY;", "return TRY;",
                 ("test_the_next_pass_tries_the_stream_the_spent_budget_left_untried",),
             ),
             (
@@ -700,8 +700,7 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
             ),
             (
                 "a replayed trial spends the budget", DATABASE,
-                "    file = zlibFileIn(decoded, 0);\n",
-                "    file = zlibFileIn(decoded, budget.spent);\n    budget.spent = Math.min(budget.spent + 1, ZLIB_TRIAL_BUDGET);\n",
+                "  if (plan === TRY) budget.spent = Math.min(", "  if (plan !== SKIP) budget.spent = Math.min(",
                 ("test_a_stream_named_before_the_stop_is_named_again_without_spending_the_budget",),
             ),
             (
@@ -748,7 +747,7 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
             ),
             (
                 "every run after the stop taken for the stop", TRIAL_RESUME,
-                "  if (!budget.isStopReached) {\n", "  {\n",
+                "budget.resumeAt === null || budget.isStopReached || isBefore(", "budget.resumeAt === null || isBefore(",
                 ("test_every_pass_starts_where_the_one_before_stopped",),
             ),
             (

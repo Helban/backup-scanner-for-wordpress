@@ -9,7 +9,7 @@ from playwright.sync_api import Page
 
 import pytest
 
-from conftest import PAGE_READY_TIMEOUT_MS, REPORT_HOOK, REPORT_OR_TIMEOUT, SCAN_TIMEOUT_MS
+from conftest import REPORT_HOOK, REPORT_OR_TIMEOUT, SCAN_TIMEOUT_MS, scan_on
 from samples import ZLIB_BAIT_ROW, ZLIB_BUDGET, ZLIB_WORDS, dump_kept_as_base64, site_with_database
 from serve import ScannerServer, copy_site
 from test_page_report import scan_in_polish
@@ -217,7 +217,7 @@ def test_a_double_click_starts_one_pass(scan, page):
       button.click();
     }""")
     page.wait_for_function("() => window.reports.length > 0", timeout=SCAN_TIMEOUT_MS)
-    page.wait_for_timeout(500)
+    # A second start would first end this pass half done, and that report would come first.
     assert [report["completed"] for report in page.evaluate("() => window.reports")] == [True]
 
 
@@ -237,14 +237,6 @@ MISPLACED_STOPS = {
     "the stop a byte earlier": "pass.restart(file, { at: { ...untried, offset: untried.offset - 1 }, before, hits, path });",
     "the stop in a dump the copy lacks": "pass.restart(file, { at: { ...untried, dump: untried.dump + 5 }, before, hits, path });",
 }
-
-
-def scan_on(page: Page, url: str, archive: Path) -> dict:
-    page.goto(url)
-    page.wait_for_selector('[data-scanner="root"][data-state="ready"]', timeout=PAGE_READY_TIMEOUT_MS)
-    page.evaluate(REPORT_HOOK)
-    page.set_input_files('[data-scanner="input"]', str(archive))
-    return page.evaluate(REPORT_OR_TIMEOUT, SCAN_TIMEOUT_MS)
 
 
 @pytest.mark.parametrize("misplaced", list(MISPLACED_STOPS))

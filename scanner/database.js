@@ -32,7 +32,9 @@ import { OPTION_RUN_LETTERS, createOptionRowReader } from './option-rows.js';
 import { candidatesOf, createKeyBook } from './option-names.js';
 import { CLAIM_FILE_LIMIT_BYTES, CLAIM_SEARCH_TIME_MS, NAME_KEY_LENGTH, findUnclaimedKeys, holdsCode } from './unclaimed-options.js';
 import { CUT_MARK, asUtf8, excerptLeadingTo } from './excerpt.js';
-import { REPLAY, TRY, createTrialBudget, noteNamed, noteUntried, planTrial, resumeFailed, trialOutcome } from './trial-resume.js';
+import {
+  REPLAY, TRY, createTrialBudget, meetCandidate, noteNamed, noteUntried, planTrial, resumeFailed, trialOutcome,
+} from './trial-resume.js';
 
 // Every match is judged with this many characters after it and LOOKBEHIND before it. The tail
 // of one piece is carried into the next, so a match cut in two by the stream is still seen,
@@ -487,7 +489,11 @@ const noteEncodedFile = (reading, runStart, head) => {
   const offset = reading.textStart + letterAt;
   let file = encodedFileIn(decoded);
   if (file === null && isZlibCandidate(decoded, reading.found)) {
-    file = tryZlib(decoded, reading.found.zlibTrials, offset);
+    const budget = reading.found.zlibTrials;
+    meetCandidate(budget, offset);
+    const plan = planTrial(budget, offset);
+    file = zlibTrialOf(decoded, budget, plan);
+    recordTrial(budget, offset, plan, file);
   }
   if (file === null || reading.found.encodedFiles.has(file.rule)) return;
   const { rule, ...params } = file;
@@ -591,7 +597,7 @@ const encodedFileIn = (decoded) => {
 
 // For rows only, a zlib stream, judged after the rest: gzcompress at level 0 stores the text as it
 // is, so its <?php stays readable and the finding can say it is code. A candidate costs a trial
-// unpacking, so the copy gets ZLIB_TRIAL_BUDGET of them (counted in tryZlib) and a dump
+// unpacking, so the copy gets ZLIB_TRIAL_BUDGET of them (counted in recordTrial) and a dump
 // none once its zlib finding is named (it is named once per dump anyway). Each dump that meets a
 // candidate after the budget ran out is told so under "Not checked".
 const isZlibCandidate = (decoded, found) => (
@@ -601,19 +607,18 @@ const isZlibCandidate = (decoded, found) => (
 );
 
 // A candidate before the point a resumed pass starts from was tried by the pass before: only the
-// ones that named zlib data there are tried again, and those do not count against the budget.
-const tryZlib = (decoded, budget, offset) => {
-  const plan = planTrial(budget, offset);
-  let file = null;
-  if (plan === TRY) {
-    file = zlibFileIn(decoded, budget.spent);
-    budget.spent = Math.min(budget.spent + 1, ZLIB_TRIAL_BUDGET);
-  } else if (plan === REPLAY) {
-    file = zlibFileIn(decoded, 0);
-  }
+// ones that named zlib data there are tried again (REPLAY), as if no trial were spent, and the rest
+// are not tried at all (SKIP).
+const zlibTrialOf = (decoded, budget, plan) => {
+  if (plan === TRY) return zlibFileIn(decoded, budget.spent);
+  return plan === REPLAY ? zlibFileIn(decoded, 0) : null;
+};
+
+// A replay does not count against the budget.
+const recordTrial = (budget, offset, plan, file) => {
+  if (plan === TRY) budget.spent = Math.min(budget.spent + 1, ZLIB_TRIAL_BUDGET);
   if (file?.rule === ZLIB_RULE) noteNamed(budget, offset);
   if (file?.rule === ZLIB_UNCHECKED_RULE) noteUntried(budget, offset);
-  return file;
 };
 
 const zlibFileIn = (decoded, trialsSpent) => {

@@ -58,6 +58,11 @@ const params = (field) => {
   return new Map(pairs.map(([name, param]) => [text(name), typeof param === 'number' ? count(param) : text(param)]));
 };
 
+const dumpPlace = (field) => {
+  if (field === null || typeof field !== 'object') throw new ProtocolError('bad place in a dump');
+  return { dump: count(field.dump), offset: count(field.offset) };
+};
+
 const PARSERS = new Map([
   ['opened', (raw) => ({
     type: 'opened',
@@ -127,6 +132,17 @@ const PARSERS = new Map([
         if (file === null || typeof file !== 'object') throw new ProtocolError('bad loaded code file');
         return { path: text(file.path), bytes: count(file.bytes), name: text(file.name) };
       }),
+    };
+  }],
+  // Where the zlib trials stopped (the first candidate not tried, in the dump at `path`) and where
+  // they named zlib data: what the page hands back to the worker for the next pass.
+  ['trials', (raw) => {
+    if (!Array.isArray(raw.hits) || raw.hits.length > MAX_LISTED) throw new ProtocolError('bad list of trial hits');
+    return {
+      type: 'trials',
+      path: text(raw.path),
+      untried: raw.untried === null ? null : dumpPlace(raw.untried),
+      hits: raw.hits.map(dumpPlace),
     };
   }],
   // The hosts the database names as the site's own address.

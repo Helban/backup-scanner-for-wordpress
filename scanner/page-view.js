@@ -79,6 +79,17 @@ export const showFinished = (view, outcome, summaryLines) => {
   collapseLog(view);
 };
 
+// A line under the verdict that says where the zlib trials stopped, with the button that starts the
+// next pass from there. It goes with the summary, which a new scan clears.
+export const offerTrialResume = (view, sentence, onResume) => {
+  const line = textElement('li', 'summary-line', sentence);
+  const button = textElement('button', 'trials-resume', UI_TEXT.trialsResume);
+  button.type = 'button';
+  button.addEventListener('click', onResume, { once: true });
+  line.append(' ', button);
+  view.summary.append(line);
+};
+
 export const setCount = (view, severity, count) => {
   view.counts.get(severity).textContent = formatCount(count);
 };

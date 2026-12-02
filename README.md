@@ -150,7 +150,9 @@ ones.
   zlib data is named once its first 64 bytes unpack (and its checksum is right, when the stream
   ends inside them and the checksum is there), but what it holds is not read. One copy gets
   1,024 trial unpackings, all its dumps together; once runs that start like zlib have used them
-  up, zlib is no longer looked for, and each dump left unchecked that way says so. A dump packed any
+  up, zlib is no longer looked for, and each dump left unchecked that way says so. A button under
+  the verdict then scans the file again with a fresh budget that starts at the first run left
+  untried; the whole copy is read again, since a packed dump cannot be entered in the middle. A dump packed any
   other way than gzip is not read: inside a zip (`.sql.zip`) it is only named, and `.sql.bz2`
   or UpdraftPlus's encrypted `.gz.crypt` is not opened.
 - Encrypted or unknown base64 kept in an option, when a file of the copy names the start of the

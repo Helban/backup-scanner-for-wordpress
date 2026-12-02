@@ -899,6 +899,15 @@ export const SUMMARY_TEXT = {
       + `${where} Read each one, whatever the rules said about it.`;
   },
   container: 'If you do run this copy, run it in a Linux container, not on Windows with XAMPP or LocalWP. The trap this scanner was written after starts a Windows program.',
+  // The zlib trials ran out of budget (trial-resume.js); the line carries the button that resumes them.
+  trialsStopped: ({ path, offset }) => (
+    `The zlib trials stopped in ${path}, ${placeInDump(new Map([['offset', offset]]))}. `
+    + 'You can continue them from there with a fresh budget. The scanner then reads the copy again from the start and runs every other check again.'
+  ),
+  trialsResumed: ({ path, offset }) => (
+    `This pass read the copy again and resumed the zlib trials in ${path}, ${placeInDump(new Map([['offset', offset]]))}. `
+    + 'The previous pass tried the runs before that point. Of those, the scanner tried again only the ones that turned out to be zlib data, so their findings are listed here too.'
+  ),
 };
 
 // Rows of the lists under the findings.
@@ -952,4 +961,5 @@ export const UI_TEXT = {
   logHide: 'Show less of the log',
   quoteShow: 'Show the database quote',
   quoteHide: 'Hide the database quote',
+  trialsResume: 'Continue the zlib trials',
 };

@@ -113,8 +113,9 @@ class TimeLimitError extends Error {
 
 // `lookup(question)` asks the page to fetch the official checksum lists and resolves with the
 // answers; it is the worker's only way to learn anything from the network. With `online` off
-// it is never called.
-export const scanArchive = async (file, { emit, lookup, online }) => {
+// it is never called. `resume` is where the zlib trials of an earlier pass over this file stopped
+// (trial-resume.js), or null.
+export const scanArchive = async (file, { emit, lookup, online, resume }) => {
   const started = performance.now();
   const names = createWrittenNames(emit);
   const reporter = createReporter(names.emit);
@@ -125,7 +126,7 @@ export const scanArchive = async (file, { emit, lookup, online }) => {
   try {
     // Before the archive is opened: the file is what it is even when it opens as no archive at all.
     await checkChosenFile(fileSource, reporter);
-    await scanCopy(reading, reporter, { emit: names.emit, lookup, online, names });
+    await scanCopy(reading, reporter, { emit: names.emit, lookup, online, names, resume });
   } catch (error) {
     completed = false;
     if (error instanceof ZipFormatError) {
@@ -208,7 +209,7 @@ const dumpAlone = (file) => {
 // says so. Whether a file names an option cannot be asked either; the report's sentence about the
 // dump alone says that too, so the line database.js gives a copy without code is left out here.
 const NEEDS_THE_COPY = new Set(['db.active_plugin_missing', 'db.options_not_compared']);
-const scanDumpAlone = async (source, archive, reporter, { emit, alive }) => {
+const scanDumpAlone = async (source, archive, reporter, { emit, alive, resume }) => {
   const [dump] = archive.entries;
   emit({ type: 'opened', files: 1, folders: 0, declaredBytes: dump.uncompressedSize });
   emit({ type: 'facts', root: '', version: '', locale: '', plugins: [], themes: [], databases: [{ path: dump.name, bytes: dump.uncompressedSize }] });
@@ -223,8 +224,10 @@ const scanDumpAlone = async (source, archive, reporter, { emit, alive }) => {
     },
     progress: (update) => emit({ type: 'progress', ...update }),
     alive,
+    trialResume: resume,
   };
-  const siteHosts = await checkDatabases(container, [dump], new Set());
+  const { siteHosts, trials } = await checkDatabases(container, [dump], new Set());
+  emitTrials(emit, [dump], trials);
   emit({ type: 'loaded_code', total: 0, files: [] });
   emit({ type: 'site_hosts', hosts: [...siteHosts].slice(0, LISTED_SITE_HOSTS) });
   emit({ type: 'hashes', files: await hashRedFiles(container, reporter.redFiles()) });
@@ -235,7 +238,7 @@ const scanCopy = async (reading, reporter, options) => {
   const alive = createHeartbeat(emit);
   const opened = await openCopy(reading.source, reading, alive);
   if (opened.format === 'dump') {
-    await scanDumpAlone(reading.source, opened, reporter, { emit, alive });
+    await scanDumpAlone(reading.source, opened, reporter, { emit, alive, resume: options.resume });
     return;
   }
   const unpacked = asUnpacked(opened);
@@ -263,6 +266,7 @@ const scanCopy = async (reading, reporter, options) => {
     tails: { until: performance.now() + TAIL_TOTAL_TIME_MS, skippedFiles: 0, skippedBytes: 0 },
     progress: (update) => emit({ type: 'progress', ...update }),
     alive,
+    trialResume: options.resume,
   };
   const described = describeSite(archive.entries);
   const core = described.versionEntry ? await readCoreIdentity(copy, described.versionEntry) : null;
@@ -286,7 +290,7 @@ const scanCopy = async (reading, reporter, options) => {
   const verified = comparison ? await finishComparison(copy, comparison, emit) : new Set();
   const loaded = await checkCode(copy, site, verified);
   emit({ type: 'loaded_code', total: loaded.length, files: loaded.slice(0, LISTED_LOADED_FILES) });
-  const siteHosts = await checkDatabase(copy, site);
+  const siteHosts = await checkDatabase(copy, site, emit);
   // Scripts and redirects to these hosts are not reported, and the dump decides which they are,
   // so the visitor is shown them: a copy's author can add a host of their own.
   emit({ type: 'site_hosts', hosts: [...siteHosts].slice(0, LISTED_SITE_HOSTS) });
@@ -544,13 +548,20 @@ const createHeartbeat = (emit) => {
 
 // The dumps in the copy, read as streams. A WordPress copy without one is said to be so: the
 // database checks did not run, which is not the same as finding nothing there.
-const checkDatabase = async (copy, site) => {
+const checkDatabase = async (copy, site, emit) => {
   const dumps = copy.archive.entries.filter((entry) => !entry.isDirectory && isReadable(entry) && isDatabaseDump(entry.name));
   if (dumps.length === 0) {
     if (site.looksLikeWordPress) copy.reporter.report('db.not_found', '', {});
     return new Set();
   }
-  return checkDatabases(copy, dumps, new Set(site.allPlugins));
+  const { siteHosts, trials } = await checkDatabases(copy, dumps, new Set(site.allPlugins));
+  emitTrials(emit, dumps, trials);
+  return siteHosts;
+};
+
+// Where the zlib trials stopped, named by the dump's path so the page can say where it resumes.
+const emitTrials = (emit, dumps, { untried, hits }) => {
+  emit({ type: 'trials', path: untried === null ? '' : dumps[untried.dump].name, untried, hits });
 };
 
 // Server settings: .htaccess, .user.ini and php.ini that no official release proved, read whole.

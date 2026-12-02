@@ -5,6 +5,7 @@
 // official checksum lists reach it as a message from the page, which fetched them.
 
 import { scanArchive } from './engine.js';
+import { readTrialResume } from './trial-resume.js';
 
 let answerLookup = null;
 
@@ -39,7 +40,8 @@ self.addEventListener('message', (message) => {
     // scanArchive reports its own failures. One past that (in the last report or the last
     // message) would be a rejection nobody hears; thrown from a task it reaches the page as the
     // worker's error event, which ends the scan at once instead of after the stall watchdog.
-    scanArchive(request.file, { emit, lookup, online: request.online === true }).catch((failure) => {
+    const options = { emit, lookup, online: request.online === true, resume: readTrialResume(request.resume) };
+    scanArchive(request.file, options).catch((failure) => {
       setTimeout(() => {
         throw failure;
       });

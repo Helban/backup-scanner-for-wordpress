@@ -906,6 +906,15 @@ export const SUMMARY_TEXT = {
       + `${where} Przeczytaj każdy, cokolwiek powiedziały o nim reguły.`;
   },
   container: 'Jeśli jednak uruchamiasz tę kopię, rób to w kontenerze z Linuksem, nie na Windowsie z XAMPP-em albo LocalWP. Pułapka, po której powstał ten skaner, uruchamia program dla Windows.',
+  // The zlib trials ran out of budget (trial-resume.js); the line carries the button that resumes them.
+  trialsStopped: ({ path, offset }) => (
+    `Próby zlib zatrzymały się w ${path}, ${placeInDump(new Map([['offset', offset]]))}. `
+    + 'Możesz je wznowić od tego miejsca z nową pulą prób. Skaner przeczyta wtedy kopię od początku i powtórzy wszystkie pozostałe sprawdzenia.'
+  ),
+  trialsResumed: ({ path, offset }) => (
+    `W tym przebiegu skaner przeczytał kopię jeszcze raz i wznowił próby zlib w ${path}, ${placeInDump(new Map([['offset', offset]]))}. `
+    + 'Ciągi przed tym miejscem sprawdził poprzedni przebieg. Z nich skaner sprawdził ponownie tylko te, w których wcześniej znalazł dane zlib, więc ich znaleziska też są tutaj.'
+  ),
 };
 
 // Rows of the lists under the findings.
@@ -961,4 +970,5 @@ export const UI_TEXT = {
   logHide: 'Zwiń log',
   quoteShow: 'Pokaż cytat z bazy',
   quoteHide: 'Ukryj cytat z bazy',
+  trialsResume: 'Wznów próby zlib',
 };

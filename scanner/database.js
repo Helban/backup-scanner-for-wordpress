@@ -32,6 +32,7 @@ import { OPTION_RUN_LETTERS, createOptionRowReader } from './option-rows.js';
 import { candidatesOf, createKeyBook } from './option-names.js';
 import { CLAIM_FILE_LIMIT_BYTES, CLAIM_SEARCH_TIME_MS, NAME_KEY_LENGTH, findUnclaimedKeys, holdsCode } from './unclaimed-options.js';
 import { CUT_MARK, asUtf8, excerptLeadingTo } from './excerpt.js';
+import { REPLAY, TRY, createTrialBudget, noteNamed, noteUntried, planTrial, trialOutcome } from './trial-resume.js';
 
 // Every match is judged with this many characters after it and LOOKBEHIND before it. The tail
 // of one piece is carried into the next, so a match cut in two by the stream is still seen,
@@ -142,15 +143,18 @@ export const isDatabaseDump = (name) => DUMP_NAME.test(name);
 const UNPACKED_LIMIT_BYTES = 4 * 1024 ** 3;
 const GZIP_START = [0x1f, 0x8b];
 
-// Reads every dump in `dumps` and reports what it finds. Returns the site's host names. The
-// options whose names the copy's files are searched for are reported once every dump is read, so
-// the copy's files are read at most once, and not at all when no dump has such an option.
+// Reads every dump in `dumps` and reports what it finds. Returns the site's host names and where
+// the zlib trials stopped (trial-resume.js); `container.trialResume` is where an earlier pass over
+// the same file stopped them, or null. The options whose names the copy's files are searched for
+// are reported once every dump is read, so the copy's files are read at most once, and not at all
+// when no dump has such an option.
 export const checkDatabases = async (container, dumps, presentPlugins) => {
   const siteHosts = new Set();
-  const zlibTrials = createTrialBudget();
+  const zlibTrials = createTrialBudget(container.trialResume ?? null);
   const optionKeys = createKeyBook();
   const encodedOptions = [];
-  for (const entry of dumps) {
+  for (const [index, entry] of dumps.entries()) {
+    zlibTrials.dump = index;
     const reading = createDumpReader(zlibTrials, optionKeys);
     const input = createDumpInput(reading, container.alive);
     const reportProgress = createProgress(entry, container.progress);
@@ -171,7 +175,7 @@ export const checkDatabases = async (container, dumps, presentPlugins) => {
     encodedOptions.push({ path: entry.name, held: reading.found.optionHeld, beyond: reading.found.optionBeyond });
   }
   await reportUnclaimedOptions(container, encodedOptions, optionKeys);
-  return siteHosts;
+  return { siteHosts, trials: trialOutcome(zlibTrials) };
 };
 
 // `encodedOptions` holds, per dump, the keys of `book` it holds with their rows (option-names.js)
@@ -473,18 +477,17 @@ const judgeStretch = (reading, start) => {
 const noteEncodedFile = (reading, runStart, head) => {
   if (head.letters < ENCODED_MIN_LENGTH) return;
   const decoded = decodeBase64(reading.text.slice(head.start, head.end).replace(ESCAPED_BREAK, ''));
+  const letterAt = firstLetterOf(reading.text, head);
+  const offset = reading.textStart + letterAt;
   let file = encodedFileIn(decoded);
   if (file === null && isZlibCandidate(decoded, reading.found)) {
-    const budget = reading.found.zlibTrials;
-    file = zlibFileIn(decoded, budget.spent);
-    budget.spent = Math.min(budget.spent + 1, ZLIB_TRIAL_BUDGET);
+    file = tryZlib(decoded, reading.found.zlibTrials, offset);
   }
   if (file === null || reading.found.encodedFiles.has(file.rule)) return;
   const { rule, ...params } = file;
-  const letterAt = firstLetterOf(reading.text, head);
   const place = {
     table: tableOfLine(reading, lineStartOf(reading.text, runStart)),
-    offset: reading.textStart + letterAt,
+    offset,
     excerpt: excerptLeadingTo(reading.text, letterAt),
   };
   // A run that was not tried is only placed: what it decodes to judged nothing.
@@ -582,7 +585,7 @@ const encodedFileIn = (decoded) => {
 
 // For rows only, a zlib stream, judged after the rest: gzcompress at level 0 stores the text as it
 // is, so its <?php stays readable and the finding can say it is code. A candidate costs a trial
-// unpacking, so the copy gets ZLIB_TRIAL_BUDGET of them (counted in noteEncodedFile) and a dump
+// unpacking, so the copy gets ZLIB_TRIAL_BUDGET of them (counted in tryZlib) and a dump
 // none once its zlib finding is named (it is named once per dump anyway). Each dump that meets a
 // candidate after the budget ran out is told so under "Not checked".
 const isZlibCandidate = (decoded, found) => (
@@ -591,14 +594,28 @@ const isZlibCandidate = (decoded, found) => (
   && ZLIB_LEVEL_BYTES.has(decoded.charCodeAt(1))
 );
 
+// A candidate before the point a resumed pass starts from was tried by the pass before: only the
+// ones that named zlib data there are tried again, and those do not count against the budget.
+const tryZlib = (decoded, budget, offset) => {
+  const plan = planTrial(budget, offset);
+  let file = null;
+  if (plan === TRY) {
+    file = zlibFileIn(decoded, budget.spent);
+    budget.spent = Math.min(budget.spent + 1, ZLIB_TRIAL_BUDGET);
+  } else if (plan === REPLAY) {
+    file = zlibFileIn(decoded, 0);
+  }
+  if (file?.rule === ZLIB_RULE) noteNamed(budget, offset);
+  if (file?.rule === ZLIB_UNCHECKED_RULE) noteUntried(budget, offset);
+  return file;
+};
+
 const zlibFileIn = (decoded, trialsSpent) => {
   if (trialsSpent === ZLIB_TRIAL_BUDGET) return { rule: ZLIB_UNCHECKED_RULE, trials: ZLIB_TRIAL_BUDGET };
   const stream = bytesOf(decoded).subarray(ZLIB_HEADER_BYTES, ZLIB_HEADER_BYTES + TRIAL_INPUT_BYTES + ADLER_BYTES);
   const unpacked = unpackZlibHead(stream, SHOWN_BYTES + 1);
   return unpacked === null ? null : { rule: ZLIB_RULE, unpacked: shownHead(unpacked) };
 };
-
-const createTrialBudget = () => ({ spent: 0 });
 
 const lineStartOf = (text, at) => (at <= 0 ? 0 : text.lastIndexOf('\n', at - 1) + 1);
 

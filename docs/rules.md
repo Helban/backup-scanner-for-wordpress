@@ -765,6 +765,19 @@ Chromium against 0.34 s for plain rows of the same size; with a budget for each 
 these bounds the same shapes cost up to 550 times plain rows, and 24 MB of them, packed into a
 zip of 120 KB, stalled a scan in WebKit.
 
+A spent budget can be resumed. Under the verdict the page names the dump and the place where the
+trials stopped, the first run they did not try, with a button "Continue the zlib trials". It
+scans the same file again, and that pass gets a fresh budget that starts at that run. A run is
+placed by its dump, counted in the order the archive lists its dumps, and by the offset of its
+first letter in the dump as unpacked, so the place is the same in every pass over one file. The
+previous pass tried the runs before it: the ones that named zlib data there are tried once more,
+outside the budget, so their findings stand in the new report as well, and the rest are not tried
+again. The whole copy is read again, with every other check and, when the comparison is on,
+its requests, because a packed dump cannot be entered in the middle; only the trials pick up where
+they stopped. The report of such a pass says where it resumed (`trialsResumedAt` in the JSON),
+and each pass that spends its budget offers the next. A copy with more than 300 dumps that named
+zlib data is not offered a resume: the places to try again do not fit the message to the worker.
+
 The scanner unpacks only those 64 bytes, so it cannot say what the data holds. `gzdeflate` writes no
 mark at all, so data it packed is not told. A zlib string in a PHP file gets no finding of its
 own. There the PHP checks look for the call: `gzuncompress` with `base64_decode` right inside it,

@@ -10,7 +10,7 @@ import { createGateway } from './gateway.js';
 import { LOG_TEXT, STATUS_TEXT, SUMMARY_TEXT, UI_TEXT, describeFinding, placeOf } from './messages.js';
 import {
   collapseLog, collectView, createLog, drawAdvisories, drawComponent, drawFinding, drawHashes, drawLoadedCode, expandLog,
-  resetView, setCount, showFinished,
+  offerTrialResume, resetView, setCount, showFinished,
 } from './page-view.js';
 import { ProtocolError, parseWorkerEvent } from './protocol.js';
 import { reportAsJson, reportAsText } from './report-export.js';
@@ -49,9 +49,10 @@ const start = (root) => {
     return;
   }
   let scan = null;
-  const begin = (file) => {
+  // `resume` is where the zlib trials of the last pass over this file stopped, or null.
+  const begin = (file, resume = null) => {
     if (scan) scan.stop();
-    scan = createScan(file, view);
+    scan = createScan(file, view, { resume, restart: begin });
   };
 
   view.input.addEventListener('change', () => {
@@ -100,7 +101,9 @@ const canUnpack = () => {
   }
 };
 
-const createScan = (file, view) => {
+// `pass.resume` is where the zlib trials of the last pass over `file` stopped (null for a first
+// pass); `pass.restart(file, resume)` starts the next pass.
+const createScan = (file, view, pass) => {
   const worker = new Worker(workerUrlPolicy ? workerUrlPolicy.createScriptURL(WORKER_URL) : WORKER_URL, { type: 'module' });
   const report = {
     schema: REPORT_SCHEMA,
@@ -119,6 +122,7 @@ const createScan = (file, view) => {
     findings: [],
     hashes: [],
     advisories: [],
+    trialsResumedAt: pass.resume === null ? null : { path: pass.resume.path, offset: pass.resume.at.offset },
   };
   resetView(view);
   const log = createLog(view.log);
@@ -134,9 +138,12 @@ const createScan = (file, view) => {
   let checksumsDone = Promise.resolve();
   let advisoriesDone = Promise.resolve();
   let advisoriesPending = false;
+  // Where this pass's zlib trials stopped, from the worker's `trials` message.
+  let trials = null;
 
   view.status.textContent = STATUS_TEXT.scanning;
   log.line(LOG_TEXT.reading(report.archive.name, file.size));
+  if (report.trialsResumedAt !== null) log.line(SUMMARY_TEXT.trialsResumed(report.trialsResumedAt));
 
   const addFinding = (event) => {
     const params = new Map([...event.params].map(([name, param]) => (
@@ -191,7 +198,14 @@ const createScan = (file, view) => {
     report.summary = completed ? summaryLines(report) : [];
     view.status.textContent = report.verdict;
     showFinished(view, outcome, report.summary);
+    if (completed && trials?.untried) offerNextPass(trials);
     view.root.dispatchEvent(new CustomEvent('scanner:report', { detail: report }));
+  };
+
+  const offerNextPass = ({ path, untried, hits }) => {
+    offerTrialResume(view, SUMMARY_TEXT.trialsStopped({ path, offset: untried.offset }), () => {
+      pass.restart(file, { at: untried, hits, path });
+    });
   };
 
   const handlers = {
@@ -257,6 +271,9 @@ const createScan = (file, view) => {
       if (report.siteHosts.length > 0) log.line(LOG_TEXT.siteHosts(report.siteHosts));
     },
     finding: addFinding,
+    trials: (event) => {
+      trials = { ...event, path: displayText(event.path, REPORT_TEXT_LIMIT) };
+    },
     hashes: (event) => {
       report.hashes = event.files.map((hashed) => ({
         path: displayText(hashed.path, REPORT_TEXT_LIMIT),
@@ -310,7 +327,8 @@ const createScan = (file, view) => {
     finish(false);
   }, WATCHDOG_INTERVAL_MS);
 
-  worker.postMessage({ type: 'scan', file, online: report.online });
+  const resume = pass.resume === null ? null : { at: pass.resume.at, hits: pass.resume.hits };
+  worker.postMessage({ type: 'scan', file, online: report.online, resume });
   return {
     report,
     stop: () => {
@@ -354,6 +372,7 @@ const summaryLines = (report) => {
   const ruleOnlyRed = ruleOnly.reduce((total, finding) => total + weightOf(finding), 0);
   if (ruleOnlyRed > 0) lines.push(SUMMARY_TEXT.ruleOnlyRed(ruleOnlyRed, report.counts.red, filesHolding(ruleOnly)));
   if (report.loadedCode.total > 0) lines.push(SUMMARY_TEXT.loadedCode(report.loadedCode.total, report.loadedCode.files.length));
+  if (report.trialsResumedAt !== null) lines.push(SUMMARY_TEXT.trialsResumed(report.trialsResumedAt));
   if (report.counts.red === 0) lines.push(SUMMARY_TEXT.container);
   return lines;
 };

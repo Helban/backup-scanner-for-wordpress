@@ -140,6 +140,7 @@ FINDING_ROWS = {
 CONFIG_RULES = "scanner/config-rules.js"
 DATABASE = "scanner/database.js"
 GUNZIP = "scanner/gunzip.js"
+TRIAL_RESUME = "scanner/trial-resume.js"
 TABLE_TEST = "test_database.py::test_a_file_kept_as_base64_is_named_with_its_table"
 DATABASE_TEST = "test_database.py::"
 CUT_TEST = DATABASE_TEST + "test_a_dump_cut_anywhere_reads_the_same"
@@ -207,8 +208,8 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
     ),
     Mutation(
         "the second head's trial not counted", DATABASE,
-        "    budget.spent = Math.min(budget.spent + 1, ZLIB_TRIAL_BUDGET);\n",
-        "    if (head.start === runStart) budget.spent = Math.min(budget.spent + 1, ZLIB_TRIAL_BUDGET);\n",
+        "    file = tryZlib(decoded, reading.found.zlibTrials, offset);\n",
+        "    file = tryZlib(decoded, head.start === runStart ? reading.found.zlibTrials : { ...reading.found.zlibTrials }, offset);\n",
         (sample("database_compressed_budget_spent_in_mail"),),
     ),
     Mutation(
@@ -242,11 +243,11 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
         (DATABASE_TEST + "test_a_zlib_finding_shows_only_the_head_of_what_it_unpacked",),
     ),
     Mutation(
-        "the place counted in the piece, not the dump", DATABASE, "offset: reading.textStart + letterAt,", "offset: letterAt,",
+        "the place counted in the piece, not the dump", DATABASE, "const offset = reading.textStart + letterAt;", "const offset = letterAt;",
         (CUT_TEST,),
     ),
     Mutation(
-        "the place taken at the run's start, not its letters", DATABASE, "offset: reading.textStart + letterAt,", "offset: reading.textStart + runStart,",
+        "the place taken at the run's start, not its letters", DATABASE, "const offset = reading.textStart + letterAt;", "const offset = reading.textStart + runStart;",
         (DATABASE_TEST + "test_a_file_behind_a_mail_header_is_shown_where_its_letters_start", DATABASE_TEST + "test_escaped_line_breaks_before_the_letters_are_not_the_place"),
     ),
     Mutation(
@@ -567,6 +568,100 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
         "the spent budget's trials not named", DATABASE,
         "return { rule: ZLIB_UNCHECKED_RULE, trials: ZLIB_TRIAL_BUDGET };", "return { rule: ZLIB_UNCHECKED_RULE, trials: 0 };",
         ("test_database.py::test_a_spent_zlib_budget_names_the_trials_it_took",),
+    ),
+    *(
+        Mutation(name, file, find, replace, tuple(f"test_trial_resume.py::{test}" for test in tests))
+        for name, file, find, replace, tests in (
+            (
+                "a resumed pass tries every candidate again", TRIAL_RESUME,
+                "if (budget.resumeAt === null || !isBefore(place, budget.resumeAt)) return TRY;", "return TRY;",
+                ("test_the_next_pass_tries_the_stream_the_spent_budget_left_untried",),
+            ),
+            (
+                "a resumed pass names no stream found before the stop", TRIAL_RESUME,
+                "return budget.replays.has(placeKey(place)) ? REPLAY : SKIP;", "return SKIP;",
+                ("test_a_stream_named_before_the_stop_is_named_again_without_spending_the_budget",),
+            ),
+            (
+                "every candidate before the stop tried again for free", TRIAL_RESUME,
+                "return budget.replays.has(placeKey(place)) ? REPLAY : SKIP;", "return REPLAY;",
+                ("test_candidates_before_the_stop_are_left_alone_unless_they_named_zlib_data",),
+            ),
+            (
+                "the candidate at the stop counted as tried", TRIAL_RESUME,
+                "(place.dump === other.dump && place.offset < other.offset)", "(place.dump === other.dump && place.offset <= other.offset)",
+                ("test_the_next_pass_tries_the_stream_the_spent_budget_left_untried",),
+            ),
+            (
+                "the last untried candidate kept instead of the first", TRIAL_RESUME, "budget.untried ??= {", "budget.untried = {",
+                ("test_every_pass_starts_where_the_one_before_stopped",),
+            ),
+            (
+                "named streams not handed on", TRIAL_RESUME, "  budget.hits.push({ dump: budget.dump, offset });\n", "",
+                ("test_a_stream_named_before_the_stop_is_named_again_without_spending_the_budget",),
+            ),
+            (
+                "too many named streams handed on anyway", TRIAL_RESUME,
+                "  if (budget.hits.length > MAX_REPLAYS) return { untried: null, hits: [] };\n", "",
+                ("test_a_copy_with_more_named_dumps_than_can_be_sent_is_scanned_but_not_resumed",),
+            ),
+            (
+                "a resume of any shape read", TRIAL_RESUME,
+                "  if (raw === null || typeof raw !== 'object' || !isPlace(raw.at)) return null;\n", "  if (raw === null) return null;\n",
+                ("test_the_worker_reads_only_a_resume_of_the_shape_it_sent",),
+            ),
+            (
+                "a negative dump index read", TRIAL_RESUME, "Number.isSafeInteger(place.dump) && place.dump >= 0", "Number.isSafeInteger(place.dump)",
+                ("test_the_worker_reads_only_a_resume_of_the_shape_it_sent",),
+            ),
+            (
+                "a resume with too many places read", TRIAL_RESUME, "raw.hits.length > MAX_REPLAYS || ", "",
+                ("test_the_worker_reads_only_a_resume_of_the_shape_it_sent",),
+            ),
+            (
+                "a replayed trial spends the budget", DATABASE,
+                "    file = zlibFileIn(decoded, 0);\n",
+                "    file = zlibFileIn(decoded, budget.spent);\n    budget.spent = Math.min(budget.spent + 1, ZLIB_TRIAL_BUDGET);\n",
+                ("test_a_stream_named_before_the_stop_is_named_again_without_spending_the_budget",),
+            ),
+            (
+                "every dump placed as the first", DATABASE, "    zlibTrials.dump = index;\n", "",
+                ("test_the_stop_is_placed_in_its_own_dump",),
+            ),
+            (
+                "no next pass offered", "scanner/main.js", "if (completed && trials?.untried) offerNextPass(trials);", "if (false) offerNextPass(trials);",
+                ("test_the_next_pass_tries_the_stream_the_spent_budget_left_untried",),
+            ),
+            (
+                "the next pass handed nothing", "scanner/main.js",
+                "worker.postMessage({ type: 'scan', file, online: report.online, resume });", "worker.postMessage({ type: 'scan', file, online: report.online, resume: null });",
+                ("test_the_next_pass_tries_the_stream_the_spent_budget_left_untried",),
+            ),
+            (
+                "the worker ignores the resume", "scanner/worker.js", "resume: readTrialResume(request.resume) };", "resume: null };",
+                ("test_the_next_pass_tries_the_stream_the_spent_budget_left_untried", "test_a_dump_dropped_alone_resumes_too"),
+            ),
+            (
+                "the resumed pass not said so under the verdict", "scanner/main.js",
+                "  if (report.trialsResumedAt !== null) lines.push(SUMMARY_TEXT.trialsResumed(report.trialsResumedAt));\n", "",
+                ("test_the_next_pass_tries_the_stream_the_spent_budget_left_untried",),
+            ),
+            (
+                "a dump dropped alone resumes from nothing", "scanner/engine.js",
+                "    trialResume: resume,\n", "    trialResume: null,\n",
+                ("test_a_dump_dropped_alone_resumes_too",),
+            ),
+            (
+                "a copy resumes from nothing", "scanner/engine.js",
+                "    trialResume: options.resume,\n", "    trialResume: null,\n",
+                ("test_the_next_pass_tries_the_stream_the_spent_budget_left_untried",),
+            ),
+            (
+                "the Polish resume button speaks English", "scanner/messages-pl.js",
+                "  trialsResume: 'Wznów próby zlib',", "  trialsResume: 'Continue the zlib trials',",
+                ("test_the_polish_page_offers_the_next_pass_in_polish",),
+            ),
+        )
     ),
     Mutation(
         "the whole head unpacked", DATABASE, "ZLIB_HEADER_BYTES + TRIAL_INPUT_BYTES + ADLER_BYTES)", "decoded.length)",
@@ -3159,7 +3254,7 @@ MUTATIONS: list[Mutation] = [
     ),
     Mutation(
         "switch for the comparison ignored", "scanner/main.js",
-        "worker.postMessage({ type: 'scan', file, online: report.online });", "worker.postMessage({ type: 'scan', file, online: true });",
+        "worker.postMessage({ type: 'scan', file, online: report.online, resume });", "worker.postMessage({ type: 'scan', file, online: true, resume });",
         (sample("comparison_switched_off"), "test_page_behaviour.py::test_an_offline_scan_says_nothing_was_sent"),
     ),
     Mutation(

@@ -94,7 +94,7 @@ and fails if the marker shows up in any request
   quotes up to 60 bytes before the base64. It also shows the first bytes the base64 decodes to,
   and for zlib what the trial unpacked, so the row can be found and checked by hand. A row can
   hold a login or a password hash, so the page draws the quote and the bytes only after a click,
-  and the masked report keeps only the place.
+  and the masked report keeps only the table and the place.
   ([details](docs/rules.md#the-database))
 - Files from attacks described in public, matched by SHA-256 (`scanner/indicators.js`). The
   zip the original attack was sent in is on the list too, found in the copy or as the file you
@@ -116,8 +116,8 @@ alone (a rule can be wrong about honest code, a failed comparison cannot), and w
 always run. A finding from code or from a settings file shows the line it points at. A finding
 about the database keeps its quote behind the button "Show the database quote": the row goes into
 the page on that click and leaves it on the next, so a saved page or a screenshot of the result
-holds no row unless you showed it. A file
-with a red finding shows its SHA-256, so it can be looked up or reported without handing the
+holds no row unless you showed it, or switched masking off and copied the report (when the
+browser refuses the clipboard, the report appears in a box on the page). A file with a red finding shows its SHA-256, so it can be looked up or reported without handing the
 file to anyone; a finding inside a zip found in the copy shows the hash of that zip.
 
 The report can be copied as text or downloaded as JSON. Unless you switch masking off, e-mail
@@ -259,9 +259,9 @@ fail, which is the proof that the test guards that check. Before the first mutat
 every one of those tests on the untouched scanner and stops if any fails there: a test that
 fails anyway would make every mutation it guards look caught.
 
-`SCANNER_BROWSER=firefox` or `webkit` runs the same suite there. Measured on 2026-11-30 with
-Chromium 151, Firefox 153 and WebKit 26.5: 873 tests pass in all three (the one live test is
-off by default), and 1,033 of 1,033 mutations are caught. The same suite can be pointed at a site
+`SCANNER_BROWSER=firefox` or `webkit` runs the same suite there. Measured on 2026-12-02 with
+Chromium 151, Firefox 153 and WebKit 26.5: 882 tests pass in all three (the one live test is
+off by default), and 1,047 of 1,047 mutations are caught. The same suite can be pointed at a site
 that carries the scanner, with that site's own header rules (`SCANNER_SITE_ROOT`,
 `SCANNER_PAGE_PATH` and `SCANNER_SERVED`, described in `tests/serve.py`); the pages at
 helban.dev are tested that way before a release. The tests never reach wordpress.org or

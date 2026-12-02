@@ -810,8 +810,9 @@ beside it. That is why the page draws the quote and the bytes of a finding about
 after a click on "Show the database quote", and takes them out of the page again on the next click:
 a saved page or a screenshot of the result holds no row the visitor did not show. The exported
 report, masked by default, leaves them out of every finding about the database and keeps only their
-place; with masking off, it holds them as the page shows them after that click. A masked report still names some values from a dump, though it quotes no
-row: a table's name, an option's name, script hosts, missing plugin folders and the site's own
+place; with masking off, it holds them as the page shows them after that click, and so does the box
+the page fills with the report when the browser refuses the clipboard. A new scan empties that box.
+A masked report still names some values from a dump, though it quotes no row: a table's name, an option's name, script hosts, missing plugin folders and the site's own
 hosts.
 Masking also covers an address whose domain a quoted line cuts short.
 

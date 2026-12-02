@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // The report as text and as JSON: the one thing the page lets a visitor take away. It is
-// written from what the page already shows, so it holds no byte of the archive, only names,
+// written from the same findings the page draws, so it holds no byte of the archive, only names,
 // lines the findings quote, and hashes. E-mail addresses are masked unless the visitor
 // switches that off: a report gets pasted into tickets and chats, and an address in a file
 // name or in a quoted line belongs to somebody.

@@ -51,6 +51,8 @@ export const resetView = (view) => {
   view.result.hidden = false;
   view.export.hidden = true;
   view.reportText.hidden = true;
+  // A hidden box still holds its text; an unmasked report of the previous copy must not ride along.
+  view.reportText.value = '';
   view.exportStatus.textContent = '';
   view.summary.replaceChildren();
   view.log.replaceChildren();

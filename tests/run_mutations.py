@@ -424,6 +424,42 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
         ("test_page_report.py::test_the_polish_page_offers_the_database_quote_in_polish",),
     ),
     Mutation(
+        "the button carries the quote in an attribute", "scanner/page-view.js",
+        "  toggle.setAttribute('aria-expanded', 'false');\n  let shown = [];\n",
+        "  toggle.setAttribute('aria-expanded', 'false');\n  toggle.dataset.quote = quoted.join('\\n');\n  let shown = [];\n",
+        (
+            "test_page_report.py::test_the_page_draws_a_database_row_only_while_the_visitor_asks_for_it",
+            "test_page_report.py::test_no_kind_of_database_row_is_drawn_before_it_is_asked_for",
+        ),
+    ),
+    Mutation(
+        "all buttons share one quote", "scanner/page-view.js",
+        "const rowQuoteToggle = (quoted) => {\n  const toggle = textElement('button', 'quote-toggle', UI_TEXT.quoteShow);\n"
+        "  toggle.type = 'button';\n  toggle.setAttribute('aria-expanded', 'false');\n  let shown = [];\n",
+        "let shown = [];\nconst rowQuoteToggle = (quoted) => {\n  const toggle = textElement('button', 'quote-toggle', UI_TEXT.quoteShow);\n"
+        "  toggle.type = 'button';\n  toggle.setAttribute('aria-expanded', 'false');\n",
+        ("test_page_report.py::test_each_database_quote_opens_on_its_own",),
+    ),
+    Mutation(
+        "a quote can be shown only once", "scanner/page-view.js",
+        "shown = isShown ? [] : quoted.map(quoteElement);", "shown = isShown ? [] : quoted.splice(0).map(quoteElement);",
+        ("test_page_report.py::test_the_page_draws_a_database_row_only_while_the_visitor_asks_for_it",),
+    ),
+    Mutation(
+        "a shown quote lands at the end of the row", "scanner/page-view.js",
+        "    toggle.after(...shown);\n", "    toggle.closest('.finding').append(...shown);\n",
+        ("test_page_report.py::test_the_page_draws_a_database_row_only_while_the_visitor_asks_for_it",),
+    ),
+    Mutation(
+        "a new scan keeps the findings of the copy before", "scanner/page-view.js",
+        "    list.replaceChildren();\n    showSection(list);\n", "    if (name !== 'findings') list.replaceChildren();\n    showSection(list);\n",
+        ("test_page_report.py::test_a_new_scan_drops_the_quote_and_the_report_of_the_copy_before",),
+    ),
+    Mutation(
+        "a new scan keeps the report text of the copy before", "scanner/page-view.js", "  view.reportText.value = '';\n", "",
+        ("test_page_report.py::test_a_new_scan_drops_the_quote_and_the_report_of_the_copy_before",),
+    ),
+    Mutation(
         "a cut address left unmasked", "scanner/report-export.js", "const isCut = text[end] === CUT_MARK;", "const isCut = false;",
         ("test_page_report.py::test_masking_keeps_everything_but_the_name_before_the_at_sign",),
     ),

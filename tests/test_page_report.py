@@ -420,8 +420,27 @@ def test_a_masked_report_keeps_the_place_of_a_database_row_but_not_the_row(scan,
     assert "bytes into the dump" in copied
 
 
+# Everything a saved page or a script reading it could carry: the text, every attribute as the
+# page holds it (unescaped), and the live value of every form field.
+DRAWN_PAGE = """() => {
+  const carried = [document.documentElement.textContent];
+  for (const element of document.querySelectorAll('*')) {
+    for (const name of element.getAttributeNames()) carried.push(element.getAttribute(name));
+    if (typeof element.value === 'string') carried.push(element.value);
+  }
+  return carried.join('\\n');
+}"""
+
+
 def drawn_page(page: Page) -> str:
-    return page.evaluate("() => document.documentElement.textContent")
+    return page.evaluate(DRAWN_PAGE)
+
+
+def scan_again(page: Page, archive_path: Path) -> None:
+    """A second scan on the same page, without reloading it."""
+    page.evaluate(REPORT_HOOK)
+    page.set_input_files('[data-scanner="input"]', str(archive_path))
+    page.evaluate(REPORT_OR_TIMEOUT, SCAN_TIMEOUT_MS)
 
 
 def test_the_page_draws_a_database_row_only_while_the_visitor_asks_for_it(scan, page):
@@ -437,10 +456,47 @@ def test_the_page_draws_a_database_row_only_while_the_visitor_asks_for_it(scan, 
     assert "unpacked: <?php eval($_POST['x']);" in shown
     assert any(line.startswith("decoded: x\\xda") for line in shown)
     assert (toggle.text_content(), toggle.get_attribute("aria-expanded")) == ("Hide the database quote", "true")
+    # Right under its own button, inside its own reason.
+    assert toggle.evaluate("(button) => button.nextElementSibling.className") == "finding-excerpt"
+    assert toggle.locator("xpath=..").locator(".finding-excerpt").count() == len(shown)
     toggle.click()
     assert quotes.count() == 0
     assert "jsmith" not in drawn_page(page)
     assert toggle.get_attribute("aria-expanded") == "false"
+    toggle.click()
+    assert quotes.all_text_contents() == shown
+
+
+# Two rows of one dump, each a finding of its own kind: one file row with two database reasons.
+DUMP_WITH_TWO_FINDINGS = DUMP_ENCODED_CODE + ROW_WITH_A_LOGIN
+
+
+def test_each_database_quote_opens_on_its_own(scan, page):
+    scan(site_with_database(DUMP_WITH_TWO_FINDINGS)())
+    toggles = page.locator('[data-scanner="findings"] .quote-toggle')
+    assert toggles.count() == 2
+    toggles.nth(0).click()
+    first = toggles.nth(0).locator("xpath=..").locator(".finding-excerpt")
+    second = toggles.nth(1).locator("xpath=..").locator(".finding-excerpt")
+    assert (first.count() > 0, second.count()) == (True, 0)
+    assert toggles.nth(1).get_attribute("aria-expanded") == "false"
+    toggles.nth(1).click()
+    toggles.nth(0).click()
+    assert (first.count(), second.count() > 0) == (0, True)
+
+
+def test_a_new_scan_drops_the_quote_and_the_report_of_the_copy_before(scan, page, tmp_path):
+    page.add_init_script(CLIPBOARD_THAT_REFUSES)
+    scan(site_with_database(ROW_WITH_A_LOGIN)())
+    page.locator('[data-scanner="findings"] .quote-toggle').click()
+    page.uncheck('[data-scanner="mask"]')
+    page.click('[data-scanner="copy-text"]')
+    assert "jsmith" in page.locator('[data-scanner="report-text"]').input_value()
+    other = tmp_path / "other.zip"
+    other.write_bytes(craft_zip([*site(), Member(MU_PLUGIN, code("exec($target);"))]))
+    scan_again(page, other)
+    assert "jsmith" not in drawn_page(page)
+    assert page.locator('[data-scanner="report-text"]').input_value() == ""
 
 
 def test_a_quoted_line_of_code_is_drawn_without_asking(scan, page):

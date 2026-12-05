@@ -129,8 +129,8 @@ PATTERNS += (
     + "\\r\\n".join(OPAQUE_LETTERS[at:at + 76].decode() for at in range(0, 1100, 76))
     + "','no'),(6,'short_one','" + OPAQUE_LETTERS[:500].decode() + "','no');\n"
     # An archive longer than the head in a table of user accounts, its rows a line each after a
-    # comment line: judged by its first 768 letters, said to go on, and never quoted.
-    "INSERT INTO `wp_usermeta` VALUES\n-- sessions\n(12,1,'session_tokens','" + LONG_ARCHIVE_TEXT.decode() + "');\n"
+    # comment line and empty lines: judged by its first 768 letters, said to go on, and never quoted.
+    "INSERT INTO `wp_usermeta` VALUES\n-- sessions\n" + "\n" * 40 + "(12,1,'session_tokens','" + LONG_ARCHIVE_TEXT.decode() + "');\n"
 )
 DUMP = FILLER + PATTERNS + FILLER
 # Where each file's letters start in the dump: the program's behind the escaped line break its

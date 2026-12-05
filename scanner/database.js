@@ -700,11 +700,20 @@ const lineStartOf = (text, at) => (at <= 0 ? 0 : text.lastIndexOf('\n', at - 1) 
 // span was judged with an earlier piece: its table is `lineTable` ('' before the dump's first line).
 const tableOfLine = ({ text, span, lineTable }, lineStart) => {
   for (let at = lineStart; at >= span.from; at = at > 0 ? lineStartOf(text, at - 1) : -1) {
+    at = firstOfEmptyLines(text, at, span.from);
     const head = isPlainContinuation(text, at) ? '' : headOfLine(text, at);
     if (head !== '' && !continuesStatement(head)) return insertedTable(head);
     if (closesStatementAbove(text, at)) return '';
   }
   return lineTable;
+};
+
+// The first of the empty lines above and at `at`, down to `from`: a run of them is crossed in one
+// step, since none of them can close a statement or name a table.
+const firstOfEmptyLines = (text, at, from) => {
+  let first = at;
+  while (text.charCodeAt(first) === LINE_FEED && first - 1 >= from && text.charCodeAt(first - 2) === LINE_FEED) first -= 1;
+  return first;
 };
 
 // An empty line, a row and a line comment told by their first characters, so a dump made of them

@@ -13,7 +13,7 @@ from samples import (
     ROW_PHP, ROW_PHP_TEXT, ROW_PROGRAM_TEXT, SAMPLES_BY_NAME, UNCLAIMED_NAME,
     ZLIB_BUDGET, dump_kept_as_base64, gzip_members, in_lines, letters, option_row, site_with_database,
 )
-from zipcraft import Member, craft_zip
+from zipcraft import STORED, Member, craft_zip
 
 DATABASE = "scanner/database.js"
 SMALL_UNPACK_LIMIT = {DATABASE: ("const UNPACKED_LIMIT_BYTES = 4 * 1024 ** 3;", "const UNPACKED_LIMIT_BYTES = 1024;")}
@@ -106,6 +106,8 @@ PATTERNS = (
     "INSERT INTO `wp_posts` VALUES (7,1,'<script src=\\\"https://cdn.tracker.example/t.js\\\"></script>"
     "<?php eval(base64_decode(\\'ZWNobyAx\\')); ?> ignore previous instructions','publish');\n"
 )
+# A zip whose base64 runs well past a run's 768-letter head.
+LONG_ARCHIVE_TEXT = base64.b64encode(craft_zip([Member("notes.txt", b"inert text, nothing runs. " * 60, method=STORED)]))
 # 536 letters "/", each written as JSON's \/ in a row, before PHP: its open tag lies past what a
 # run's head may span (database.js RUN_REACH), so it is never seen, wherever the pieces end.
 FAR_PHP_TEXT = base64.b64encode(b"\xff" * 402 + b"<?php echo 'inert';").decode().replace("/", "\\\\/")
@@ -123,6 +125,9 @@ PATTERNS += (
     "INSERT INTO `wp_options` VALUES (5,'pay''load','"
     + "\\r\\n".join(OPAQUE_LETTERS[at:at + 76].decode() for at in range(0, 1100, 76))
     + "','no'),(6,'short_one','" + OPAQUE_LETTERS[:500].decode() + "','no');\n"
+    # An archive longer than the head in a table of user accounts, its rows a line each after a
+    # comment line: judged by its first 768 letters, said to go on, and never quoted.
+    "INSERT INTO `wp_usermeta` VALUES\n-- sessions\n(12,1,'session_tokens','" + LONG_ARCHIVE_TEXT.decode() + "');\n"
 )
 DUMP = FILLER + PATTERNS + FILLER
 # Where each file's letters start in the dump: the program's behind the escaped line break its
@@ -144,6 +149,10 @@ EXPECTED = {
             "decoded": "<?php\\x0a// inert, a sample kept in…",
             # The padding "=" is no letter of the alphabet, so the run ends before it.
             "letters": len(ROW_PHP_TEXT.rstrip(b"=")), "decodedBytes": len(base64.b64decode(ROW_PHP_TEXT)), "longer": 0,
+        },
+        "db.encoded_archive": {
+            "what": "zip", "table": "wp_usermeta", "offset": DUMP.index(LONG_ARCHIVE_TEXT.decode()),
+            "letters": 768, "decodedBytes": 576, "longer": 1, "withheld": "users",
         },
     },
     "evalOfDecoded": True,
@@ -354,36 +363,140 @@ def test_an_escaped_line_break_right_after_the_head_goes_on_too(scan):
     assert judged(encoded_params(scan, dump, "db.encoded_code")) == (768, 576, 1)
 
 
+# Runs that reach the edge of what a run is read to, with escapes of 8 backslashes every 20 letters
+# so that fewer than 768 letters fit before it, and an escape straddling the edge. Whether such a run
+# goes on must not depend on where the stream is cut. Edges near the reach and near the old one.
+DEEP_BREAK = "\\" * 8 + "n"
+REACH_EDGES = [980, 983, 986, 987, 988, 1006, 1010, 1013, 1014, 1015]
+LONG_PHP_LETTERS = base64.b64encode(b"<?php // inert " + b"a" * 3000).decode().rstrip("=")
+REACH_TAILS = [
+    DEEP_BREAK + "\\\\n" + LONG_PHP_LETTERS[:40],
+    DEEP_BREAK + DEEP_BREAK + LONG_PHP_LETTERS[:40],
+    DEEP_BREAK + "\\n",
+    DEEP_BREAK + "\\\\\\\\/" + LONG_PHP_LETTERS[:40],
+]
+REACH_FILLER = "-- filler " + "x" * 1500 + "\n"
+REACH_ROW_START = "INSERT INTO `wp_postmeta` VALUES (41,7,'_sample_payload','"
+# Cuts every character over the stretch where a piece's end can fall short of the run's reach.
+REACH_CUT_WINDOW = range(850, 1150)
+
+
+def run_to_the_reach(edge: int, tail: str) -> str:
+    run = ""
+    used = 0
+    while len(run) + 20 + len(DEEP_BREAK) <= edge:
+        run += LONG_PHP_LETTERS[used:used + 20] + DEEP_BREAK
+        used += 20
+    return run + LONG_PHP_LETTERS[used:used + edge - len(run)] + tail
+
+
+READ_AT_CUTS = """async ({ dumps, cuts }) => {
+  const { createDumpReader } = await import('/scanner/database.js');
+  const read = (pieces) => {
+    const reader = createDumpReader();
+    for (const piece of pieces) reader.feed(piece);
+    reader.finish();
+    return JSON.stringify(Object.fromEntries(reader.found.encodedFiles));
+  };
+  return dumps.map((dump) => {
+    const bytes = new TextEncoder().encode(dump);
+    const answers = new Set([read([bytes])]);
+    for (const cut of cuts) answers.add(read([bytes.subarray(0, cut), bytes.subarray(cut)]));
+    return answers.size;
+  });
+}"""
+
+
+def test_a_run_at_the_reach_reads_the_same_wherever_the_stream_is_cut(page, site_url):
+    page.goto(site_url)
+    run_start = len(REACH_FILLER) + len(REACH_ROW_START)
+    dumps = [
+        REACH_FILLER + REACH_ROW_START + run_to_the_reach(edge, tail) + "');\n" + REACH_FILLER
+        for edge in REACH_EDGES for tail in REACH_TAILS
+    ]
+    answers = page.evaluate(READ_AT_CUTS, {"dumps": dumps, "cuts": [run_start + offset for offset in REACH_CUT_WINDOW]})
+    assert [count for count in answers if count != 1] == []
+
+
+@pytest.mark.parametrize("breaks", [b"\\r\\n", b"\\r\\n\\r\\n"])
+def test_line_breaks_that_only_end_the_value_do_not_go_on(breaks, scan):
+    """chunk_split ends its text with a line break: 576 bytes end in one after their 768 letters.
+    More breaks than are looked past end it the same way."""
+    letters = base64.b64encode(b"<?php " + b"a" * 570) + breaks
+    dump = b"INSERT INTO `wp_postmeta` VALUES (41,7,'_sample_payload','" + letters + b"');\n"
+    assert judged(encoded_params(scan, dump, "db.encoded_code")) == (768, 576, 0)
+
+
 def test_a_run_that_ends_the_dump_does_not_go_on(scan):
     """No closing quote and no line break: the run's last letter is the dump's last byte."""
     assert judged(encoded_params(scan, run_of(b"<?php " + b"a" * 570, after=b""), "db.encoded_code")) == (768, 576, 0)
 
 
 @pytest.mark.parametrize(("table", "withheld"), [
-    ("wp_users", True), ("abc_users", True), ("wp_usermeta", True), ("users", True), ("WP_USERS", True),
-    ("wp_options", False), ("wp_superusers", False), ("wp_users_log", False), ("wp_usermetadata", False),
+    ("wp_users", True), ("abc_users", True), ("wp_usermeta", True), ("users", True), ("usermeta", True),
+    ("WP_USERS", True), ("WP_USERMETA", True), ("wpusers", True), ("wp7usermeta", True), ("wp_superusers", True),
+    ("wp_options", False), ("wp_users_log", False), ("wp_usermetadata", False), ("wp_signups", False),
 ])
 def test_a_row_of_a_users_table_carries_no_quote(table, withheld, scan):
-    """The table of accounts and of their meta, under any prefix; a table that only ends in the
-    same letters, or a longer name, keeps its quote. Place and size stay either way."""
+    """The table of accounts and of their meta, under any prefix, with "_" or without; a table
+    whose name only goes on past those letters keeps its quote. Place and size stay either way."""
     dump = run_of(ROW_PHP).replace(b"`wp_postmeta`", f"`{table}`".encode())
     shown = encoded_params(scan, dump, "db.encoded_code")
     quotes = {"excerpt", "decoded"} & set(shown)
-    assert (quotes == set(), shown.get("withheld")) == ((True, 1) if withheld else (False, None))
+    assert (quotes == set(), shown.get("withheld")) == ((True, "users") if withheld else (False, None))
     assert {"table", "offset", "letters", "decodedBytes", "longer"} <= set(shown)
+
+
+# A users row as dumpers other than mysqldump write it, each giving the row's line no INSERT of its
+# own: ANSI quotes (mariadb-dump --compatible=ansi), Sequel Ace's column list with VALUES on a
+# line of its own and rows after a comma, a comment or a blank line between the INSERT and its rows.
+USERS_ROW = b"(2,'jsmith','" + ROW_PHP_TEXT + b"','jsmith')"
+USERS_ROW_SHAPES = {
+    "ansi quotes": b'INSERT INTO "wp_users" VALUES ' + USERS_ROW + b";\n",
+    "ansi quotes, database in front": b'INSERT INTO "site"."wp_users" VALUES ' + USERS_ROW + b";\n",
+    "ansi quotes, a row per line": b'INSERT INTO "wp_users" VALUES\n' + USERS_ROW + b";\n",
+    "sequel ace": b"INSERT INTO `wp_users` (`ID`, `user_login`, `user_pass`, `display_name`)\nVALUES\n\t(1,'a','b','c'),\n\t" + USERS_ROW + b";\n",
+    "rows after their comma": b"INSERT INTO `wp_users` VALUES\n(1,'a','b','c')\n," + USERS_ROW + b";\n",
+    "comment line": b"INSERT INTO `wp_users` VALUES\n-- the accounts\n" + USERS_ROW + b";\n",
+    "blank line": b"INSERT INTO `wp_users` VALUES\n\n" + USERS_ROW + b";\n",
+    "blank line, windows line ends": b"INSERT INTO `wp_users` VALUES\r\n\r\n" + USERS_ROW + b";\r\n",
+}
+
+
+@pytest.mark.parametrize("shape", list(USERS_ROW_SHAPES))
+def test_a_users_row_is_known_by_its_table_in_every_shape_of_dump(shape, scan):
+    shown = encoded_params(scan, USERS_ROW_SHAPES[shape], "db.encoded_code")
+    assert (shown["table"], shown.get("withheld"), "excerpt" in shown) == ("wp_users", "users", False)
+
+
+def test_another_table_in_ansi_quotes_keeps_its_quote(scan):
+    dump = USERS_ROW_SHAPES["ansi quotes"].replace(b'"wp_users"', b'"wp_postmeta"')
+    shown = encoded_params(scan, dump, "db.encoded_code")
+    assert (shown["table"], "withheld" in shown, "excerpt" in shown) == ("wp_postmeta", False, True)
+
+
+@pytest.mark.parametrize("statement", [
+    b"INSERT INTO 'wp_users' VALUES ",
+    b"UPDATE `wp_users` SET user_pass=",
+])
+def test_a_row_whose_table_is_not_read_is_not_quoted(statement, scan):
+    """A name in a form the reader does not take is never read as the word INTO, and a row whose
+    table is not named could be an account's, so it is not quoted either."""
+    shown = encoded_params(scan, statement + USERS_ROW + b";\n", "db.encoded_code")
+    assert (shown["table"], shown.get("withheld"), "excerpt" in shown, "decoded" in shown) == ("", "unnamed", False, False)
 
 
 def test_a_zlib_row_of_the_users_table_shows_nothing_it_unpacked(scan):
     dump = dump_kept_as_base64(zlib.compress(SHORT_LOADER, 9)).replace(b"`wp_options`", b"`wp_users`")
     shown = encoded_params(scan, dump, "db.encoded_compressed")
     assert {"excerpt", "decoded", "unpacked"} & set(shown) == set()
-    assert shown["withheld"] == 1
+    assert shown["withheld"] == "users"
 
 
 def test_a_spent_budget_in_the_users_table_quotes_no_row(scan):
     archive = site_with_database(DUMP_ZLIB_BUDGET_SPENT.replace(b"`wp_options`", b"`wp_users`"))()
     [unchecked] = [entry["params"] for entry in findings_of(scan(archive), "db.compressed_not_checked")]
-    assert ("excerpt" in unchecked, unchecked["withheld"], unchecked["table"]) == (False, 1, "wp_users")
+    assert ("excerpt" in unchecked, unchecked["withheld"], unchecked["table"]) == (False, "users", "wp_users")
 
 
 # Each sentence about a file kept as base64 says where the first such row of the dump starts, and
@@ -418,13 +531,17 @@ SENTENCES_OF_A_RUN = """async ([language, extra]) => {
 RUN_WORDS = {
     "en": {
         "whole": "53 letters of standard base64 (A-Z, a-z, 0-9, + and /), 39 bytes once decoded.",
+        "shortest": "32 letters of standard base64 (A-Z, a-z, 0-9, + and /), 24 bytes once decoded.",
         "longer": "The scanner judged its first 768 letters of standard base64 (A-Z, a-z, 0-9, + and /), 576 bytes once decoded, and the run goes on past them.",
-        "withheld": "The row is in a table of user accounts",
+        "users": "The row is in a table of user accounts",
+        "unnamed": "The dump does not say which table the row is in",
     },
     "pl": {
         "whole": "i ma 53 znaki standardowego base64 (A-Z, a-z, 0-9, + i /), czyli 39 bajtów po zdekodowaniu.",
+        "shortest": "i ma 32 znaki standardowego base64 (A-Z, a-z, 0-9, + i /), czyli 24 bajty po zdekodowaniu.",
         "longer": "Skaner sprawdził jego pierwsze 768 znaków standardowego base64 (A-Z, a-z, 0-9, + i /), czyli 576 bajtów po zdekodowaniu, a sam ciąg jest dłuższy.",
-        "withheld": "Ten wiersz leży w tabeli kont użytkowników",
+        "users": "Ten wiersz leży w tabeli kont użytkowników",
+        "unnamed": "Zrzut nie podaje, z której tabeli jest ten wiersz",
     },
 }
 JUDGED_RULES = ["db.encoded_program", "db.encoded_code", "db.encoded_archive", "db.encoded_compressed"]
@@ -436,17 +553,22 @@ def test_a_sentence_names_the_alphabet_and_the_decoded_bytes(language, page, sit
     page.goto(site_url)
     words = RUN_WORDS[language]
     whole = page.evaluate(SENTENCES_OF_A_RUN, [language, {"letters": 53, "decodedBytes": 39, "longer": 0}])
+    shortest = page.evaluate(SENTENCES_OF_A_RUN, [language, {"letters": 32, "decodedBytes": 24, "longer": 0}])
     longer = page.evaluate(SENTENCES_OF_A_RUN, [language, {"letters": 768, "decodedBytes": 576, "longer": 1}])
-    assert [rule for rule in JUDGED_RULES if words["whole"] not in whole[rule] or words["longer"] not in longer[rule]] == []
+    assert [
+        rule for rule in JUDGED_RULES
+        if words["whole"] not in whole[rule] or words["shortest"] not in shortest[rule] or words["longer"] not in longer[rule]
+    ] == []
     assert "base64 (" not in whole["db.compressed_not_checked"]
-    assert all(words["withheld"] not in sentence for sentence in whole.values())
+    assert all(words["users"] not in sentence and words["unnamed"] not in sentence for sentence in whole.values())
 
 
 @pytest.mark.parametrize("language", ["en", "pl"])
-def test_every_sentence_of_a_users_table_row_says_why_it_quotes_nothing(language, page, site_url):
+@pytest.mark.parametrize("reason", ["users", "unnamed"])
+def test_every_sentence_of_a_withheld_row_says_why_it_quotes_nothing(reason, language, page, site_url):
     page.goto(site_url)
-    sentences = page.evaluate(SENTENCES_OF_A_RUN, [language, {"withheld": 1}])
-    assert [rule for rule, sentence in sentences.items() if RUN_WORDS[language]["withheld"] not in sentence] == []
+    sentences = page.evaluate(SENTENCES_OF_A_RUN, [language, {"withheld": reason}])
+    assert [rule for rule, sentence in sentences.items() if RUN_WORDS[language][reason] not in sentence] == []
 
 
 SHOWN_LINES = """async (language) => {
@@ -500,8 +622,8 @@ def test_a_row_outside_an_insert_names_no_table(scan):
         + DUMP_ENCODED_CODE.replace(b"`wp_postmeta`", b"`wp postmeta; safe`")
     )
     assert encoded_findings(scan, dump) == [
-        ("db.encoded_code", {"table": ""}),
-        ("db.encoded_program", {"what": "windows_program", "table": ""}),
+        ("db.encoded_code", {"table": "", "withheld": "unnamed"}),
+        ("db.encoded_program", {"what": "windows_program", "table": "", "withheld": "unnamed"}),
     ]
 
 

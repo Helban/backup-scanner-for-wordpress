@@ -34,11 +34,11 @@ const INSERT_HEAD = new RegExp(
   + `${TABLE}[ \\t]*(?:\\(([^)]*)\\)[ \\t]*)?(?:(values?)\\b[ \\t]*|\\r?$)`,
   'i',
 );
-const VALUES_LINE = /^[ \t]*values?\b[ \t]*/i;
+export const VALUES_LINE = /^[ \t]*values?\b[ \t]*/i;
 const CREATE_HEAD = new RegExp(`^[ \\t]*create[ \\t]+table[ \\t]+(?:if[ \\t]+not[ \\t]+exists[ \\t]+)?${TABLE}[ \\t]*\\([ \\t]*\\r?$`, 'i');
 const DROP_HEAD = new RegExp(`^[ \\t]*drop[ \\t]+table[ \\t]+(?:if[ \\t]+exists[ \\t]+)?${TABLE}`, 'i');
-const ROW_START = /^[ \t]*,?[ \t]*\(/;
-const COMMENT_LINE = /^[ \t]*(?:--|#|\/\*.*\*\/[ \t;]*\r?$|\r?$)/;
+export const ROW_START = /^[ \t]*,?[ \t]*\(/;
+export const COMMENT_LINE = /^[ \t]*(?:--|#|\/\*.*\*\/[ \t;]*\r?$|\r?$)/;
 // The first visible character of a line that may start one of the lines above; any other line is
 // passed over before it is buffered, which is most lines of a dump.
 const MAY_START_STATEMENT = new Set(['i', 'I', 'r', 'R', 'c', 'C', 'd', 'D']);

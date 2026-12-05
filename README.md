@@ -99,12 +99,16 @@ and fails if the marker shows up in any request
   first bytes the base64 decodes to, and for zlib what the trial unpacked, so the row can be
   found and checked by hand. A row can hold a login or a password hash, so the page draws the
   quote and the bytes only after a click, and the masked report keeps only the table, the place
-  and the size. A row of a table of user accounts (a name ending in `users` or `usermeta`, after
-  the prefix and its `_`) is never quoted at all, on the page or in any report: those tables
-  hold password hashes, reset keys and session tokens in whatever format a hasher plugin picks,
-  so the scanner keys on the table and not on the shape of a hash. Rows are not split into
-  columns, so the whole row is left out. A row whose statement names no table (an `UPDATE`, a
-  name the reader does not take) is quoted behind the button like any other.
+  and the size. A row of a table of user accounts (a name ending in `users` or `usermeta`, any
+  prefix) is never quoted at all, on the page or in any report: those tables hold password
+  hashes, reset keys and session tokens in whatever format a hasher plugin picks, so the scanner
+  keys on the table and not on the shape of a hash. Rows are not split into columns, so the whole
+  row is left out. Neither is a row whose table the dump does not name (an `UPDATE`, a name the
+  reader does not take), since it could be an account's. The table is read from the `INSERT` as
+  mysqldump, MariaDB's dump, UpdraftPlus, phpMyAdmin and Sequel Ace write it, names in backticks,
+  in double quotes or bare. Two known shapes still give the wrong table, and then the row is
+  quoted behind the button: a line holding two statements, and an unquoted name with a `-` in
+  it. Neither is a shape a dumper writes.
   ([details](docs/rules.md#the-database))
 - Files from attacks described in public, matched by SHA-256 (`scanner/indicators.js`). The
   zip the original attack was sent in is on the list too, found in the copy or as the file you
@@ -128,7 +132,7 @@ about the database keeps its quote behind the button "Show the database quote": 
 the page on that click and leaves it on the next, so a saved page or a screenshot of the result
 holds no row unless you showed it, or switched masking off and copied the report (when the
 browser refuses the clipboard, the report appears in a box on the page). A row of a table of user
-accounts has no button and is in no report, masked or not. A file with a red finding shows its SHA-256, so it can be looked up or reported without handing the
+accounts, or of a table the dump does not name, has no button and is in no report, masked or not. A file with a red finding shows its SHA-256, so it can be looked up or reported without handing the
 file to anyone; a finding inside a zip found in the copy shows the hash of that zip.
 
 The report can be copied as text or downloaded as JSON. Unless you switch masking off, e-mail

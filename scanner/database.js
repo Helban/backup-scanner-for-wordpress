@@ -28,7 +28,8 @@ import { createGunzip, unpackZlibHead } from './gunzip.js';
 import { bytesOf, decodeBase64, packedFileIn } from './php-rules.js';
 import { holdsPhpOpenTag } from './signatures.js';
 import { LONGEST_INSTRUCTION, findInstruction } from './text-rules.js';
-import { OPTION_RUN_LETTERS, createOptionRowReader } from './option-rows.js';
+import { COMMENT_LINE, OPTION_RUN_LETTERS, ROW_START, VALUES_LINE, createOptionRowReader } from './option-rows.js';
+import { IDENTIFIER } from './option-tables.js';
 import { candidatesOf, createKeyBook } from './option-names.js';
 import { CLAIM_FILE_LIMIT_BYTES, CLAIM_SEARCH_TIME_MS, NAME_KEY_LENGTH, findUnclaimedKeys, holdsCode } from './unclaimed-options.js';
 import { CUT_MARK, asUtf8, excerptLeadingTo } from './excerpt.js';
@@ -79,10 +80,15 @@ const isBreakLetter = (code) => code === 0x6e || code === 0x72;
 // Escaping inside escaping doubles the backslashes each time: four levels are 8.
 const ESCAPE_BACKSLASHES_MAX = 8;
 const HEAD_LETTERS = 768;
+// Whether a run goes on past its head is told by looking past at most this many escaped line
+// breaks (\r\n is two) for a letter.
+const BREAKS_LOOKED_PAST = 2;
 // A run, and the second head judged behind its first line breaks, are read no further than this
-// from the run's start, so whatever the piece it starts in, both are read the same (an escape
-// is up to ESCAPE_BACKSLASHES_MAX + 1 characters).
-const RUN_REACH = LOOKAHEAD - ESCAPE_BACKSLASHES_MAX - 1;
+// from the run's start, so whatever the piece it starts in, both are read the same. An escape is
+// up to ESCAPE_BACKSLASHES_MAX + 1 characters: the last one read may end that far past the reach,
+// and the look past the head reads up to BREAKS_LOOKED_PAST + 1 escapes more.
+const ESCAPE_REACH = ESCAPE_BACKSLASHES_MAX + 1;
+const RUN_REACH = LOOKAHEAD - (BREAKS_LOOKED_PAST + 2) * ESCAPE_REACH;
 // What a base64 letter is, told by the backslashes right in front of it.
 const DATA_LETTER = 0;
 // The n, r or / of an escaped line break or slash: part of a run, which starts at the escape's
@@ -94,10 +100,18 @@ const ESCAPED_CHARACTER = 2;
 // The statement at the start of a line, read this far (a database name, the IGNORE and
 // LOW_PRIORITY words and a 64-character table name in backticks fit).
 const STATEMENT_HEAD = 256;
-const ROW_LINE = /^[ \t]*\(/;
-// INSERT or REPLACE, its optional words, then `db`.`table` or `table`, with or without backticks.
-const INSERT_STATEMENT = /^[ \t]*(?:insert|replace)[ \t]+(?:(?:low_priority|delayed|high_priority|ignore)[ \t]+)*(?:into[ \t]+)?(?:(?:`[^`]*`|[\w$]+)[ \t]*\.[ \t]*)?(`[^`]*`|[\w$]+)/i;
+// INSERT or REPLACE, its optional words, then the table with or without its database in front, each
+// name in backticks, in double quotes (ANSI_QUOTES) or bare.
+const INSERT_STATEMENT = new RegExp(
+  '^[ \\t]*(?:insert|replace)[ \\t]+(?:(?:low_priority|delayed|high_priority|ignore)[ \\t]+)*(?:into[ \\t]+)?'
+  + `(?:${IDENTIFIER}[ \\t]*\\.[ \\t]*)?(${IDENTIFIER})`,
+  'i',
+);
 const TABLE_NAME = /^[A-Za-z0-9_$]{1,64}$/;
+const NAME_QUOTES = /[`"]/g;
+// A word the statement's grammar takes, read as the name only when the real name is in a form the
+// pattern does not take.
+const INTO = 'into';
 // The breaks of a run taken out before decoding; the backslashes of \/ go with the other
 // characters base64_decode skips.
 const ESCAPED_BREAK = /\\+[nr]/g;
@@ -135,8 +149,11 @@ const ADLER_BYTES = 4;
 const SHOWN_BYTES = 32;
 // Tables of user accounts hold password hashes, reset keys and session tokens, whatever format a
 // hasher filter picks, so a finding there names its table and place but never quotes the row or
-// its bytes, on the page or in a report. Told by the table, since rows are not split into columns.
-const USER_TABLE = /(?:^|_)user(?:s|meta)$/i;
+// its bytes, on the page or in a report. Told by the table, since rows are not split into columns;
+// any prefix, with or without "_". A row whose table the dump does not name could be one of them.
+const USER_TABLE = /(?:users|usermeta)$/i;
+const WITHHELD_USERS = 'users';
+const WITHHELD_UNNAMED = 'unnamed';
 const ROW_QUOTES = ['excerpt', 'decoded', 'unpacked'];
 const PRINTABLE_FIRST = 0x20;
 const PRINTABLE_END = 0x7f;
@@ -512,11 +529,17 @@ const noteEncodedFile = (reading, runStart, head) => {
     decoded: shownHead(bytesOf(decoded.slice(0, SHOWN_BYTES + 1))),
   };
   const finding = { ...params, ...place, ...judged };
-  reading.found.encodedFiles.set(rule, USER_TABLE.test(table) ? withheldQuotes(finding) : finding);
+  const withheld = withholdingOf(table);
+  reading.found.encodedFiles.set(rule, withheld === '' ? finding : withheldQuotes(finding, withheld));
 };
 
-const withheldQuotes = (finding) => {
-  const kept = { ...finding, withheld: 1 };
+const withholdingOf = (table) => {
+  if (table === '') return WITHHELD_UNNAMED;
+  return USER_TABLE.test(table) ? WITHHELD_USERS : '';
+};
+
+const withheldQuotes = (finding, withheld) => {
+  const kept = { ...finding, withheld };
   for (const quote of ROW_QUOTES) delete kept[quote];
   return kept;
 };
@@ -588,8 +611,21 @@ const readRun = (text, start, reachEnd) => {
     }
     at += length;
   }
-  const longer = IS_BASE64_LETTER[text.charCodeAt(at)] === 1 || escapeLength(text, at) > 0;
-  return { start, end: at, letters, afterBreaks, longer };
+  return { start, end: at, letters, afterBreaks, longer: goesOn(text, at) };
+};
+
+// Whether letters follow where a head stopped: a letter, an escaped slash, or one of them behind
+// up to BREAKS_LOOKED_PAST escaped line breaks. Breaks alone at the end of a value are no more run.
+const goesOn = (text, at) => {
+  let next = at;
+  for (let breaks = 0; breaks <= BREAKS_LOOKED_PAST; breaks += 1) {
+    if (IS_BASE64_LETTER[text.charCodeAt(next)] === 1) return true;
+    const length = escapeLength(text, next);
+    if (length === 0) return false;
+    if (!isBreakLetter(text.charCodeAt(next + length - 1))) return true;
+    next += length;
+  }
+  return false;
 };
 
 // The length of the escape whose backslashes start at `at`, 0 when none starts there.
@@ -647,26 +683,29 @@ const lineStartOf = (text, at) => (at <= 0 ? 0 : text.lastIndexOf('\n', at - 1) 
 
 // The table whose rows the line starting at `lineStart` holds. Every dumper escapes a line break
 // inside a value, so a real one ends a statement or a row: mysqldump writes a statement with its
-// rows on one line, MariaDB's dump and UpdraftPlus a row per line starting with "(" (the dumps of
-// the test copies). A line of any other statement (CREATE, LOCK, a comment) holds no rows. A line
-// before the span was judged with an earlier piece: its table is `lineTable` ('' before the dump's
-// first line).
+// rows on one line, MariaDB's dump and UpdraftPlus a row per line starting with "(", Sequel Ace
+// its VALUES on a line of its own and each row after a comma (the forms option-rows.js reads).
+// Such lines, and blank and comment lines between them, are walked up to the statement. A line of
+// any other statement (CREATE, LOCK, UPDATE) holds no rows of a named table. A line before the
+// span was judged with an earlier piece: its table is `lineTable` ('' before the dump's first line).
 const tableOfLine = ({ text, span, lineTable }, lineStart) => {
   for (let at = lineStart; at >= span.from; at = at > 0 ? lineStartOf(text, at - 1) : -1) {
-    const head = text.slice(at, at + STATEMENT_HEAD);
-    if (!ROW_LINE.test(head)) return insertedTable(head);
+    const head = text.slice(at, at + STATEMENT_HEAD).split('\n', 1)[0];
+    if (!continuesStatement(head)) return insertedTable(head);
   }
   return lineTable;
 };
 
+const continuesStatement = (head) => ROW_START.test(head) || VALUES_LINE.test(head) || COMMENT_LINE.test(head);
+
 // The table an INSERT or REPLACE at the start of `head` writes to, the last part of a name with
-// its database in front; '' for any other statement or a name of other characters than a
-// table's (letters, digits, _ and $, at most 64).
+// its database in front, without its quotes; '' for any other statement or a name of other
+// characters than a table's (letters, digits, _ and $, at most 64).
 const insertedTable = (head) => {
   const statement = INSERT_STATEMENT.exec(head);
   if (statement === null) return '';
-  const name = statement[1].replaceAll('`', '');
-  return TABLE_NAME.test(name) ? name : '';
+  const name = statement[1].replace(NAME_QUOTES, '');
+  return TABLE_NAME.test(name) && name.toLowerCase() !== INTO ? name : '';
 };
 
 // The serialized list is read from the quote that opens it to the quote that closes it; it

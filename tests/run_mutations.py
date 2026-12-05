@@ -353,31 +353,63 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
     ),
     # A row of a table of user accounts is quoted nowhere; every run is told in letters and bytes.
     Mutation(
-        "a users table row quoted like any other", DATABASE, "USER_TABLE.test(table) ? withheldQuotes(finding) : finding", "finding",
+        "a users table row quoted like any other", DATABASE, "return USER_TABLE.test(table) ? WITHHELD_USERS : '';", "return '';",
         (DATABASE_TEST + "test_a_row_of_a_users_table_carries_no_quote", "test_page_report.py::test_a_row_of_the_users_table_is_quoted_nowhere"),
     ),
     Mutation(
-        "any name ending in users withheld", DATABASE, "const USER_TABLE = /(?:^|_)user(?:s|meta)$/i;", "const USER_TABLE = /user(?:s|meta)$/i;",
+        "a name going on past users withheld", DATABASE, "const USER_TABLE = /(?:users|usermeta)$/i;", "const USER_TABLE = /(?:users|usermeta)/i;",
         (DATABASE_TEST + "test_a_row_of_a_users_table_carries_no_quote",),
     ),
     Mutation(
-        "a name that only starts like a users table withheld", DATABASE, "const USER_TABLE = /(?:^|_)user(?:s|meta)$/i;", "const USER_TABLE = /(?:^|_)user(?:s|meta)/i;",
+        "a users table without its underscore quoted", DATABASE, "const USER_TABLE = /(?:users|usermeta)$/i;", "const USER_TABLE = /(?:^|_)(?:users|usermeta)$/i;",
         (DATABASE_TEST + "test_a_row_of_a_users_table_carries_no_quote",),
     ),
     Mutation(
-        "a users table in capitals quoted", DATABASE, "const USER_TABLE = /(?:^|_)user(?:s|meta)$/i;", "const USER_TABLE = /(?:^|_)user(?:s|meta)$/;",
+        "a users table in capitals quoted", DATABASE, "const USER_TABLE = /(?:users|usermeta)$/i;", "const USER_TABLE = /(?:users|usermeta)$/;",
         (DATABASE_TEST + "test_a_row_of_a_users_table_carries_no_quote",),
     ),
     Mutation(
-        "the usermeta table quoted", DATABASE, "const USER_TABLE = /(?:^|_)user(?:s|meta)$/i;", "const USER_TABLE = /(?:^|_)users$/i;",
+        "the usermeta table quoted", DATABASE, "const USER_TABLE = /(?:users|usermeta)$/i;", "const USER_TABLE = /(?:users)$/i;",
         (DATABASE_TEST + "test_a_row_of_a_users_table_carries_no_quote",),
+    ),
+    Mutation(
+        "a row of an unnamed table quoted", DATABASE, "  if (table === '') return WITHHELD_UNNAMED;\n", "",
+        (DATABASE_TEST + "test_a_row_whose_table_is_not_read_is_not_quoted", NO_TABLE_TEST),
+    ),
+    Mutation(
+        "INTO read as a table's name", DATABASE, " && name.toLowerCase() !== INTO", "",
+        (DATABASE_TEST + "test_a_row_whose_table_is_not_read_is_not_quoted",),
+    ),
+    Mutation(
+        "a name in double quotes not read", DATABASE, "const NAME_QUOTES = /[`\"]/g;", "const NAME_QUOTES = /[`]/g;",
+        (DATABASE_TEST + "test_a_users_row_is_known_by_its_table_in_every_shape_of_dump", DATABASE_TEST + "test_another_table_in_ansi_quotes_keeps_its_quote"),
+    ),
+    Mutation(
+        "a database in front read as the table", DATABASE, "+ `(?:${IDENTIFIER}[ \\\\t]*\\\\.[ \\\\t]*)?(${IDENTIFIER})`,", "+ `(${IDENTIFIER})`,",
+        (DATABASE_TEST + "test_a_users_row_is_known_by_its_table_in_every_shape_of_dump", TABLE_TEST),
+    ),
+    Mutation(
+        "a VALUES line ends the walk to the statement", DATABASE, "ROW_START.test(head) || VALUES_LINE.test(head) || COMMENT_LINE.test(head)", "ROW_START.test(head) || COMMENT_LINE.test(head)",
+        (DATABASE_TEST + "test_a_users_row_is_known_by_its_table_in_every_shape_of_dump",),
+    ),
+    Mutation(
+        "a comment or blank line ends the walk to the statement", DATABASE, "ROW_START.test(head) || VALUES_LINE.test(head) || COMMENT_LINE.test(head)", "ROW_START.test(head) || VALUES_LINE.test(head)",
+        (DATABASE_TEST + "test_a_users_row_is_known_by_its_table_in_every_shape_of_dump", CUT_TEST),
+    ),
+    Mutation(
+        "a row after its comma ends the walk to the statement", DATABASE, "ROW_START.test(head) || VALUES_LINE.test(head)", "/^[ \\t]*\\(/.test(head) || VALUES_LINE.test(head)",
+        (DATABASE_TEST + "test_a_users_row_is_known_by_its_table_in_every_shape_of_dump",),
+    ),
+    Mutation(
+        "a line's head read past its end", DATABASE, "text.slice(at, at + STATEMENT_HEAD).split('\\n', 1)[0];", "text.slice(at, at + STATEMENT_HEAD);",
+        (DATABASE_TEST + "test_a_users_row_is_known_by_its_table_in_every_shape_of_dump",),
     ),
     Mutation(
         "what a users table row unpacked kept", DATABASE, "const ROW_QUOTES = ['excerpt', 'decoded', 'unpacked'];", "const ROW_QUOTES = ['excerpt', 'decoded'];",
         (DATABASE_TEST + "test_a_zlib_row_of_the_users_table_shows_nothing_it_unpacked",),
     ),
     Mutation(
-        "a withheld row not marked", DATABASE, "const kept = { ...finding, withheld: 1 };", "const kept = { ...finding };",
+        "a withheld row not marked", DATABASE, "const kept = { ...finding, withheld };", "const kept = { ...finding };",
         (DATABASE_TEST + "test_a_row_of_a_users_table_carries_no_quote", "test_page_report.py::test_a_row_of_the_users_table_is_quoted_nowhere"),
     ),
     Mutation(
@@ -385,8 +417,17 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
         (DATABASE_TEST + "test_a_run_past_the_head_says_it_goes_on",),
     ),
     Mutation(
-        "a line break after the head ends the run", DATABASE, "=== 1 || escapeLength(text, at) > 0;", "=== 1;",
+        "a line break after the head ends the run", DATABASE, "const BREAKS_LOOKED_PAST = 2;", "const BREAKS_LOOKED_PAST = 1;",
         (DATABASE_TEST + "test_an_escaped_line_break_right_after_the_head_goes_on_too",),
+    ),
+    Mutation(
+        "line breaks alone said to go on", DATABASE, "    next += length;\n  }\n  return false;\n};", "    next += length;\n  }\n  return true;\n};",
+        (DATABASE_TEST + "test_line_breaks_that_only_end_the_value_do_not_go_on",),
+    ),
+    Mutation(
+        "no room left past the reach to look for more letters", DATABASE,
+        "const RUN_REACH = LOOKAHEAD - (BREAKS_LOOKED_PAST + 2) * ESCAPE_REACH;", "const RUN_REACH = LOOKAHEAD - ESCAPE_REACH;",
+        (DATABASE_TEST + "test_a_run_at_the_reach_reads_the_same_wherever_the_stream_is_cut",),
     ),
     Mutation(
         "decoded bytes counted as letters", DATABASE, "decodedBytes: decoded.length,", "decodedBytes: head.letters,",
@@ -413,16 +454,21 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
             Mutation(
                 f"the {language} spent budget says nothing of a users table", f"scanner/messages-{language}.js",
                 "${placeInDump(params)}.${withheldNote(params)}`", "${placeInDump(params)}.`",
-                (DATABASE_TEST + "test_every_sentence_of_a_users_table_row_says_why_it_quotes_nothing",),
+                (DATABASE_TEST + "test_every_sentence_of_a_withheld_row_says_why_it_quotes_nothing",),
             ),
             Mutation(
                 f"the {language} sentences never explain a withheld row", f"scanner/messages-{language}.js",
-                "params.get('withheld') === 1", "false",
+                "WITHHELD_TEXT.get(params.get('withheld')) ?? ''", "''",
                 (
-                    DATABASE_TEST + "test_every_sentence_of_a_users_table_row_says_why_it_quotes_nothing",
+                    DATABASE_TEST + "test_every_sentence_of_a_withheld_row_says_why_it_quotes_nothing",
                     # The page test scans in English.
                     *(("test_page_report.py::test_a_row_of_the_users_table_is_quoted_nowhere",) if language == "en" else ()),
                 ),
+            ),
+            Mutation(
+                f"the {language} unnamed table explained as a users table", f"scanner/messages-{language}.js",
+                "  ['unnamed', ", "  ['unnamed_', ",
+                (DATABASE_TEST + "test_every_sentence_of_a_withheld_row_says_why_it_quotes_nothing",),
             ),
         )
     ),
@@ -918,17 +964,16 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
     ),
     Mutation(
         "rows on lines of their own not carried", DATABASE,
-        "if (!ROW_LINE.test(head)) return insertedTable(head);", "return insertedTable(head);", (CUT_TEST,),
+        "if (!continuesStatement(head)) return insertedTable(head);", "return insertedTable(head);", (CUT_TEST,),
     ),
     Mutation(
         "a line of another statement taken for rows", DATABASE,
-        "const ROW_LINE = /^[ \\t]*\\(/;", "const ROW_LINE = /^(?![ \\t]*(?:insert|replace))/i;", (NO_TABLE_TEST,),
+        "const continuesStatement = (head) => ", "const continuesStatement = (head) => !/^[ \\t]*(?:insert|replace)/i.test(head) || ", (NO_TABLE_TEST,),
     ),
-    Mutation("REPLACE not read as an insert", DATABASE, "(?:insert|replace)[ \\t]+", "(?:insert)[ \\t]+", (TABLE_TEST,)),
-    Mutation("IGNORE and its kin not read", DATABASE, "(?:(?:low_priority|delayed|high_priority|ignore)[ \\t]+)*", "", (TABLE_TEST,)),
-    Mutation("the database name taken for the table", DATABASE, "(?:(?:`[^`]*`|[\\w$]+)[ \\t]*\\.[ \\t]*)?", "", (TABLE_TEST,)),
-    Mutation("a table name without backticks not read", DATABASE, "(`[^`]*`|[\\w$]+)/i;", "(`[^`]*`)/i;", (TABLE_TEST,)),
-    Mutation("any name taken for a table", DATABASE, "return TABLE_NAME.test(name) ? name : '';", "return name;", (NO_TABLE_TEST,)),
+    Mutation("REPLACE not read as an insert", DATABASE, "(?:insert|replace)[ \\\\t]+", "(?:insert)[ \\\\t]+", (TABLE_TEST,)),
+    Mutation("IGNORE and its kin not read", DATABASE, "(?:(?:low_priority|delayed|high_priority|ignore)[ \\\\t]+)*", "", (TABLE_TEST,)),
+    Mutation("a table name without backticks not read", DATABASE, "?(${IDENTIFIER})`,", "?(\\`[^\\`]*\\`)`,", (TABLE_TEST,)),
+    Mutation("any name taken for a table", DATABASE, "return TABLE_NAME.test(name) && name.toLowerCase() !== INTO ? name : '';", "return name;", (NO_TABLE_TEST,)),
     Mutation(
         "the search jumps past the start of a run", DATABASE, "at = breaker >= 0 ? breaker + 1 :", "at = breaker >= 0 ? breaker + ENCODED_MIN_LENGTH :",
         (sample("database_encoded_program"), sample("database_encoded_code"), sample("database_encoded_archive")),

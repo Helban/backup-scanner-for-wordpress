@@ -179,12 +179,13 @@ const judgedRun = (params) => {
     ? `. The scanner judged its first ${withNoun(letters, 'letter', 'letters')} of ${STANDARD_BASE64}, ${bytes} once decoded, and the run goes on past them`
     : `: ${withNoun(letters, 'letter', 'letters')} of ${STANDARD_BASE64}, ${bytes} once decoded`;
 };
-// A finding in a table of user accounts (database.js USER_TABLE) carries no quote at all.
-const withheldNote = (params) => (
-  params.get('withheld') === 1
-    ? ' The row is in a table of user accounts, which can hold password hashes, reset keys and session tokens, so the scanner never shows that row or its bytes, on the page or in a report.'
-    : ''
-);
+// Why a finding carries no quote at all (database.js withholdingOf): its row is in a table of
+// user accounts, or the dump does not say which table it is in.
+const WITHHELD_TEXT = new Map([
+  ['users', ' The row is in a table of user accounts, which can hold password hashes, reset keys and session tokens, so the scanner never shows that row or its bytes, on the page or in a report.'],
+  ['unnamed', ' The dump does not say which table the row is in, and it could be a table of user accounts, so the scanner never shows that row or its bytes, on the page or in a report.'],
+]);
+const withheldNote = (params) => WITHHELD_TEXT.get(params.get('withheld')) ?? '';
 const shownWork = (params) => ` The first such base64 starts ${placeInDump(params)}${judgedRun(params)}.${withheldNote(params)}`;
 
 // Why the files of the core or of a plugin were not compared with wordpress.org.

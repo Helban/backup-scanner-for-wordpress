@@ -563,8 +563,18 @@ def test_a_row_of_the_users_table_is_quoted_nowhere(scan, page, tmp_path):
     assert "jsmith" not in copied and "decoded:" not in copied and "unpacked:" not in copied
     [found] = [entry for entry in downloaded_json(page, tmp_path)["findings"] if entry["rule"] == "db.encoded_compressed"]
     assert ROW_QUOTES & set(found["params"]) == set()
-    assert (found["params"]["table"], found["params"]["withheld"]) == ("wp_users", 1)
+    assert (found["params"]["table"], found["params"]["withheld"]) == ("wp_users", "users")
     assert "jsmith" not in json.dumps(found)
+
+
+def test_the_box_of_a_refused_clipboard_holds_no_row_of_the_users_table(scan, page):
+    page.add_init_script(CLIPBOARD_THAT_REFUSES)
+    scan(site_with_database(ROW_IN_THE_USERS_TABLE)())
+    page.uncheck('[data-scanner="mask"]')
+    page.click('[data-scanner="copy-text"]')
+    boxed = page.locator('[data-scanner="report-text"]').input_value()
+    assert "bytes into the dump" in boxed
+    assert "jsmith" not in boxed and "decoded:" not in boxed and "unpacked:" not in boxed
 
 
 def test_an_unmasked_report_quotes_the_database_row(scan, page, tmp_path):

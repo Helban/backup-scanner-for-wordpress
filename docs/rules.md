@@ -719,9 +719,11 @@ A letter is one of the standard alphabet, `A-Z`, `a-z`, `0-9`, `+` and `/`. Any 
 ends a run, the padding `=` included, so URL-safe base64 (`-`, `_`) and bcrypt's alphabet (`.`)
 come apart into shorter runs. Runs shorter than 32 letters (24 bytes) are left alone. Of a longer
 run, the first 768 letters (576 bytes) are decoded, as many of them as lie in the run's first
-1,015 characters. Each finding gives the number of letters it judged and of the bytes they decode
-to, and says when the run goes on past them. The run is decoded a
-second time from behind its first group of line breaks, within the same 1,015 characters. That is
+988 characters. Each finding gives the number of letters it judged and of the bytes they decode
+to, and says when the run goes on past them: when a letter follows them, straight away or behind
+one or two escaped line breaks. Line breaks that end a value (`chunk_split` writes one at the
+end) are not more of the run. The run is decoded a
+second time from behind its first group of line breaks, within the same 988 characters. That is
 for mail: an attachment sits behind a header line that ends in letters (`filename=setup.exe`, a
 blank line, then the base64), and the two read as one run would decode out of step.
 
@@ -812,12 +814,17 @@ small chunks stand before them.
 The finding names the table when the row's line tells it. A dump escapes every line break inside
 a value, so a real line break ends a statement or a row. In the dumps of the test copies, MySQL's
 mysqldump writes an `INSERT` with its rows on the same line. MariaDB's dump and UpdraftPlus write
-each row on a line of its own that starts with `(`, after spaces at most. The table is taken from
-the `INSERT` or `REPLACE` (with `IGNORE`, `LOW_PRIORITY` and the like) at the start of the row's
-line, or, for a line of rows, from the statement line above them. For a name with its database in
-front, the table part counts. A line of any other statement (`UPDATE`, `CREATE`, a comment) gives
-no table, and neither does a name that is not letters, digits, `_` and `$`, up to 64 of them. SQL
-quoted inside a row is not a statement.
+each row on a line of its own that starts with `(`, after spaces at most. Sequel Ace writes its
+`VALUES` on a line of its own and each row after its comma. The table is taken from the `INSERT`
+or `REPLACE` (with `IGNORE`, `LOW_PRIORITY` and the like) at the start of the row's line, or, for
+a line of rows, from the statement line above them, past lines of rows, a `VALUES` line, blank
+lines and comment lines. A name counts in backticks, in double quotes (`--compatible=ansi`) or
+bare; for a name with its database in front, the table part counts. A line of any other statement
+(`UPDATE`, `CREATE`) gives no table, and neither does a name that is not letters, digits, `_` and
+`$`, up to 64 of them, nor the word `INTO` read where a name in another form stands. SQL quoted
+inside a row is not a statement. Two shapes give a wrong table: a line holding a statement and
+then an `INSERT`, which is read as the first statement's, and an unquoted name with a `-`, read
+up to it.
 
 Each of these findings shows its work, so that the row can be found in the dump and checked by
 hand. It names the first such row of the dump only, like the finding itself. The sentence gives the
@@ -846,15 +853,20 @@ a saved page or a screenshot of the result holds no row the visitor did not show
 report, masked by default, leaves them out of every finding about the database and keeps only their
 place; with masking off, it holds them as the page shows them after that click, and so does the box
 the page fills with the report when the browser refuses the clipboard. A new scan empties that box.
-A row of a table of user accounts is never quoted: a table whose name, after its prefix and `_`,
-is `users` or `usermeta`, in any letter case. Those tables hold password hashes, reset keys
-(`user_activation_key`, a time and a `$generic$` hash while a reset is pending) and session tokens,
-in whatever format a hasher plugin or a filter of WordPress picks, so the rule keys on the table
-and not on the shape of a hash. The finding keeps its table, its place and its size, and the page
-shows no button for it; the quote, the decoded bytes and what a trial unpacked never leave the
-worker, so no report holds them, masked or not. The reader does not split a row into its columns,
-so the whole row is left out. A row whose line names no table (an `UPDATE`, a name the reader does
-not take) is not told apart and keeps its quote behind the button.
+A row of a table of user accounts is never quoted: a table whose name ends in `users` or
+`usermeta`, in any letter case, whatever prefix stands before it (`wp_`, `wp_2_` or a `wp` with no
+`_`). Those tables hold password hashes, reset keys (`user_activation_key`, a time and a
+`$generic$` hash while a reset is pending) and session tokens, in whatever format a hasher plugin
+or a filter of WordPress picks, so the rule keys on the table and not on the shape of a hash. A
+name that only ends the same way (`wp_superusers`) loses its quote too; one that goes on past those
+letters (`wp_users_log`) keeps it. A row whose table the dump does not name (an `UPDATE`, a name the
+reader does not take, see above) could be an account's, so it is not quoted either, and its sentence
+says why. The finding keeps its table, its place and its size, and the page shows no button for
+it; the quote, the decoded bytes and what a trial unpacked never leave the worker, so no report
+holds them, masked or not. The reader does not split a row into its columns, so the whole row is
+left out. This covers the quotes of the findings about files kept as base64. Other database
+findings still name what they read wherever it stands: a script's host, the site's address, the
+folders of active plugins.
 A masked report still names some values from a dump, though it quotes no row: a table's name, an option's name, script hosts, missing plugin folders and the site's own
 hosts.
 Masking also covers an address whose domain a quoted line cuts short.
@@ -1075,7 +1087,7 @@ the last one needs an archive built on purpose to fool how names and folders are
   its head is unpacked); a zlib stream under 24 bytes, which is under 32 letters as base64; PHP
   without `<?php` in the first 576 decoded bytes
   (a fragment meant for `eval`, or one that opens with `<?=` or a bare `<?`); a Windows program
-  whose PE header lies further than that; a run whose first 1,015 characters hold too few letters
+  whose PE header lies further than that; a run whose first 988 characters hold too few letters
   for the header (600 escaped line breaks in front of it, say); base64 broken by anything other
   than escaped line breaks and slashes, such as a NUL byte or a space inside it; a backslash that
   was part of the stored value standing right before an `n` or `r` letter (`\\n` is read as a

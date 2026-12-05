@@ -168,7 +168,24 @@ const placeInDump = (params) => {
   const offset = params.get('offset') ?? 0;
   return offset === 0 ? 'at the first byte of the dump' : `${withNoun(offset, 'byte', 'bytes')} into the dump`;
 };
-const shownWork = (params) => ` The first such base64 starts ${placeInDump(params)}.`;
+// What the scanner read there, in its own instrument: letters of the standard alphabet (database.js
+// BASE64_ALPHABET; any other character ends a run) and the bytes they decode to.
+const STANDARD_BASE64 = 'standard base64 (A-Z, a-z, 0-9, + and /)';
+const judgedRun = (params) => {
+  const letters = params.get('letters');
+  if (letters === undefined) return '';
+  const bytes = withNoun(params.get('decodedBytes') ?? 0, 'byte', 'bytes');
+  return params.get('longer') === 1
+    ? `. The scanner judged its first ${withNoun(letters, 'letter', 'letters')} of ${STANDARD_BASE64}, ${bytes} once decoded, and the run goes on past them`
+    : `: ${withNoun(letters, 'letter', 'letters')} of ${STANDARD_BASE64}, ${bytes} once decoded`;
+};
+// A finding in a table of user accounts (database.js USER_TABLE) carries no quote at all.
+const withheldNote = (params) => (
+  params.get('withheld') === 1
+    ? ' The row is in a table of user accounts, which can hold password hashes, reset keys and session tokens, so the scanner never shows that row or its bytes, on the page or in a report.'
+    : ''
+);
+const shownWork = (params) => ` The first such base64 starts ${placeInDump(params)}${judgedRun(params)}.${withheldNote(params)}`;
 
 // Why the files of the core or of a plugin were not compared with wordpress.org.
 const NOT_COMPARED_REASONS = new Map([
@@ -569,7 +586,7 @@ const FINDING_TEXT = new Map([
   )],
   ['db.compressed_not_checked', (params) => (
     `In this copy, too many base64 runs start like zlib data (${formatCount(params.get('trials') ?? 0)} were tried), `
-    + `so the scanner stopped trying them, and from then on it did not look for zlib data in this dump. The first one it did not try starts ${placeInDump(params)}.`
+    + `so the scanner stopped trying them, and from then on it did not look for zlib data in this dump. The first one it did not try starts ${placeInDump(params)}.${withheldNote(params)}`
   )],
   ['db.trials_not_resumed', (params) => (
     `This pass was to resume the zlib trials at the run the previous pass stopped at (it started ${placeInDump(params)}), but the runs it met up to there did not match the previous pass. `

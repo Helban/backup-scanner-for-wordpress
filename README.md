@@ -90,11 +90,21 @@ and fails if the marker shows up in any request
   plugins are in the copy and whether a file names its options, which need the copy; the report
   says so. A copy that holds no code of a plugin, a theme or WordPress itself where WordPress keeps
   it, such as a backup of the database alone, gets a "Not checked" line about such options instead.
-  A finding about a file kept as base64 gives the place of the first such row in the dump and
-  quotes up to 60 bytes before the base64. It also shows the first bytes the base64 decodes to,
-  and for zlib what the trial unpacked, so the row can be found and checked by hand. A row can
-  hold a login or a password hash, so the page draws the quote and the bytes only after a click,
-  and the masked report keeps only the table and the place.
+  Base64 here means the standard alphabet (`A-Z`, `a-z`, `0-9`, `+`, `/`): any other character
+  ends a run, so base64url (`-`, `_`) and bcrypt's alphabet (`.`) come apart into shorter runs,
+  and a run under 32 letters (24 bytes) is not judged. A finding about a file kept as base64
+  gives the place of the first such row in the dump, how many letters it judged and how many
+  bytes they decode to (a run longer than 768 letters is judged by its first 768, and the
+  finding says the run goes on), and quotes up to 60 bytes before the base64. It also shows the
+  first bytes the base64 decodes to, and for zlib what the trial unpacked, so the row can be
+  found and checked by hand. A row can hold a login or a password hash, so the page draws the
+  quote and the bytes only after a click, and the masked report keeps only the table, the place
+  and the size. A row of a table of user accounts (a name ending in `users` or `usermeta`, after
+  the prefix and its `_`) is never quoted at all, on the page or in any report: those tables
+  hold password hashes, reset keys and session tokens in whatever format a hasher plugin picks,
+  so the scanner keys on the table and not on the shape of a hash. Rows are not split into
+  columns, so the whole row is left out. A row whose statement names no table (an `UPDATE`, a
+  name the reader does not take) is quoted behind the button like any other.
   ([details](docs/rules.md#the-database))
 - Files from attacks described in public, matched by SHA-256 (`scanner/indicators.js`). The
   zip the original attack was sent in is on the list too, found in the copy or as the file you
@@ -117,7 +127,8 @@ always run. A finding from code or from a settings file shows the line it points
 about the database keeps its quote behind the button "Show the database quote": the row goes into
 the page on that click and leaves it on the next, so a saved page or a screenshot of the result
 holds no row unless you showed it, or switched masking off and copied the report (when the
-browser refuses the clipboard, the report appears in a box on the page). A file with a red finding shows its SHA-256, so it can be looked up or reported without handing the
+browser refuses the clipboard, the report appears in a box on the page). A row of a table of user
+accounts has no button and is in no report, masked or not. A file with a red finding shows its SHA-256, so it can be looked up or reported without handing the
 file to anyone; a finding inside a zip found in the copy shows the hash of that zip.
 
 The report can be copied as text or downloaded as JSON. Unless you switch masking off, e-mail

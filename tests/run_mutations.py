@@ -289,7 +289,7 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
         (CUT_TEST,),
     ),
     Mutation(
-        "the row of a finding not quoted", DATABASE, "excerpt: excerptLeadingTo(reading.text, letterAt),", "excerpt: '',",
+        "the row of a finding not quoted", DATABASE, "excerpt: excerptLeadingTo(reading.text, letterAt) }", "excerpt: '' }",
         (CUT_TEST, DATABASE_TEST + "test_a_spent_zlib_budget_names_the_trials_it_took"),
     ),
     Mutation(
@@ -344,12 +344,87 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
     ),
     Mutation(
         "the pl sentences quote the row", "scanner/messages-pl.js",
-        "` Pierwszy taki ciąg base64 zaczyna się ${placeInDump(params)}.`", "` Pierwszy taki ciąg base64 zaczyna się ${placeInDump(params)}. ${params.get('excerpt')}`",
+        "${judgedRun(params)}${withheldNote(params)}`", "${judgedRun(params)}${withheldNote(params)} ${params.get('excerpt')}`",
         (DATABASE_TEST + "test_every_base64_sentence_says_where_and_nothing_of_the_bytes",),
     ),
     Mutation(
         "a masked report keeps the rows it quotes", "scanner/report-export.js", "finding.rule.startsWith('db.')", "false",
         ("test_page_report.py::test_a_masked_report_keeps_the_place_of_a_database_row_but_not_the_row",),
+    ),
+    # A row of a table of user accounts is quoted nowhere; every run is told in letters and bytes.
+    Mutation(
+        "a users table row quoted like any other", DATABASE, "USER_TABLE.test(table) ? withheldQuotes(finding) : finding", "finding",
+        (DATABASE_TEST + "test_a_row_of_a_users_table_carries_no_quote", "test_page_report.py::test_a_row_of_the_users_table_is_quoted_nowhere"),
+    ),
+    Mutation(
+        "any name ending in users withheld", DATABASE, "const USER_TABLE = /(?:^|_)user(?:s|meta)$/i;", "const USER_TABLE = /user(?:s|meta)$/i;",
+        (DATABASE_TEST + "test_a_row_of_a_users_table_carries_no_quote",),
+    ),
+    Mutation(
+        "a name that only starts like a users table withheld", DATABASE, "const USER_TABLE = /(?:^|_)user(?:s|meta)$/i;", "const USER_TABLE = /(?:^|_)user(?:s|meta)/i;",
+        (DATABASE_TEST + "test_a_row_of_a_users_table_carries_no_quote",),
+    ),
+    Mutation(
+        "a users table in capitals quoted", DATABASE, "const USER_TABLE = /(?:^|_)user(?:s|meta)$/i;", "const USER_TABLE = /(?:^|_)user(?:s|meta)$/;",
+        (DATABASE_TEST + "test_a_row_of_a_users_table_carries_no_quote",),
+    ),
+    Mutation(
+        "the usermeta table quoted", DATABASE, "const USER_TABLE = /(?:^|_)user(?:s|meta)$/i;", "const USER_TABLE = /(?:^|_)users$/i;",
+        (DATABASE_TEST + "test_a_row_of_a_users_table_carries_no_quote",),
+    ),
+    Mutation(
+        "what a users table row unpacked kept", DATABASE, "const ROW_QUOTES = ['excerpt', 'decoded', 'unpacked'];", "const ROW_QUOTES = ['excerpt', 'decoded'];",
+        (DATABASE_TEST + "test_a_zlib_row_of_the_users_table_shows_nothing_it_unpacked",),
+    ),
+    Mutation(
+        "a withheld row not marked", DATABASE, "const kept = { ...finding, withheld: 1 };", "const kept = { ...finding };",
+        (DATABASE_TEST + "test_a_row_of_a_users_table_carries_no_quote", "test_page_report.py::test_a_row_of_the_users_table_is_quoted_nowhere"),
+    ),
+    Mutation(
+        "a run never said to go on", DATABASE, "longer: head.longer ? 1 : 0,", "longer: 0,",
+        (DATABASE_TEST + "test_a_run_past_the_head_says_it_goes_on",),
+    ),
+    Mutation(
+        "a line break after the head ends the run", DATABASE, "=== 1 || escapeLength(text, at) > 0;", "=== 1;",
+        (DATABASE_TEST + "test_an_escaped_line_break_right_after_the_head_goes_on_too",),
+    ),
+    Mutation(
+        "decoded bytes counted as letters", DATABASE, "decodedBytes: decoded.length,", "decodedBytes: head.letters,",
+        (DATABASE_TEST + "test_a_run_is_told_in_letters_and_in_decoded_bytes",),
+    ),
+    Mutation(
+        "a spent budget told a run size", DATABASE, "const judged = rule === ZLIB_UNCHECKED_RULE ? {} : {", "const judged = false ? {} : {",
+        (DATABASE_TEST + "test_a_spent_zlib_budget_names_the_trials_it_took",),
+    ),
+    *(
+        mutation
+        for language in ("en", "pl")
+        for mutation in (
+            Mutation(
+                f"the {language} sentence swaps a whole run and a longer one", f"scanner/messages-{language}.js",
+                "return params.get('longer') === 1", "return params.get('longer') !== 1",
+                (DATABASE_TEST + "test_a_sentence_names_the_alphabet_and_the_decoded_bytes",),
+            ),
+            Mutation(
+                f"the {language} sentence names no decoded bytes", f"scanner/messages-{language}.js",
+                "params.get('decodedBytes') ?? 0", "0",
+                (DATABASE_TEST + "test_a_sentence_names_the_alphabet_and_the_decoded_bytes",),
+            ),
+            Mutation(
+                f"the {language} spent budget says nothing of a users table", f"scanner/messages-{language}.js",
+                "${placeInDump(params)}.${withheldNote(params)}`", "${placeInDump(params)}.`",
+                (DATABASE_TEST + "test_every_sentence_of_a_users_table_row_says_why_it_quotes_nothing",),
+            ),
+            Mutation(
+                f"the {language} sentences never explain a withheld row", f"scanner/messages-{language}.js",
+                "params.get('withheld') === 1", "false",
+                (
+                    DATABASE_TEST + "test_every_sentence_of_a_users_table_row_says_why_it_quotes_nothing",
+                    # The page test scans in English.
+                    *(("test_page_report.py::test_a_row_of_the_users_table_is_quoted_nowhere",) if language == "en" else ()),
+                ),
+            ),
+        )
     ),
     Mutation(
         "a masked report keeps the decoded bytes", "scanner/report-export.js", "new Set(['excerpt', 'decoded', 'unpacked'])", "new Set(['excerpt', 'unpacked'])",
@@ -835,7 +910,7 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
     ),
     Mutation(
         "table of the same piece not read", DATABASE,
-        "table: tableOfLine(reading, lineStartOf(reading.text, runStart))", "table: reading.lineTable", (TABLE_TEST,),
+        "const table = tableOfLine(reading, lineStartOf(reading.text, runStart));", "const table = reading.lineTable;", (TABLE_TEST,),
     ),
     Mutation(
         "table not carried to later pieces", DATABASE,

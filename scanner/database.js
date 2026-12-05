@@ -133,6 +133,11 @@ const ADLER_BYTES = 4;
 // Bytes are shown as printable ASCII, any other byte as \xNN, and so are the backslash and the
 // double quote, so the text reads one way and cannot close the sentence's quote.
 const SHOWN_BYTES = 32;
+// Tables of user accounts hold password hashes, reset keys and session tokens, whatever format a
+// hasher filter picks, so a finding there names its table and place but never quotes the row or
+// its bytes, on the page or in a report. Told by the table, since rows are not split into columns.
+const USER_TABLE = /(?:^|_)user(?:s|meta)$/i;
+const ROW_QUOTES = ['excerpt', 'decoded', 'unpacked'];
 const PRINTABLE_FIRST = 0x20;
 const PRINTABLE_END = 0x7f;
 const ESCAPED_PRINTABLE = new Set([0x5c, 0x22]);
@@ -497,14 +502,23 @@ const noteEncodedFile = (reading, runStart, head) => {
   }
   if (file === null || reading.found.encodedFiles.has(file.rule)) return;
   const { rule, ...params } = file;
-  const place = {
-    table: tableOfLine(reading, lineStartOf(reading.text, runStart)),
-    offset,
-    excerpt: excerptLeadingTo(reading.text, letterAt),
-  };
+  const table = tableOfLine(reading, lineStartOf(reading.text, runStart));
+  const place = { table, offset, excerpt: excerptLeadingTo(reading.text, letterAt) };
   // A run that was not tried is only placed: what it decodes to judged nothing.
-  const shown = rule === ZLIB_UNCHECKED_RULE ? {} : { decoded: shownHead(bytesOf(decoded.slice(0, SHOWN_BYTES + 1))) };
-  reading.found.encodedFiles.set(rule, { ...params, ...place, ...shown });
+  const judged = rule === ZLIB_UNCHECKED_RULE ? {} : {
+    letters: head.letters,
+    decodedBytes: decoded.length,
+    longer: head.longer ? 1 : 0,
+    decoded: shownHead(bytesOf(decoded.slice(0, SHOWN_BYTES + 1))),
+  };
+  const finding = { ...params, ...place, ...judged };
+  reading.found.encodedFiles.set(rule, USER_TABLE.test(table) ? withheldQuotes(finding) : finding);
+};
+
+const withheldQuotes = (finding) => {
+  const kept = { ...finding, withheld: 1 };
+  for (const quote of ROW_QUOTES) delete kept[quote];
+  return kept;
 };
 
 // Where the letters of a head begin, behind the escaped line breaks a run may open with: the
@@ -555,7 +569,7 @@ const letterRole = (text, at) => {
 // letters behind its first group of line breaks start (-1 when there are none). Breaks before the
 // first letter do not count: a value that opens with a blank line keeps its second start for the
 // breaks behind its first line. It ends at the first character that is neither a letter nor an
-// escape, at `reachEnd`, or where the head is complete.
+// escape, at `reachEnd`, or where the head is complete; `longer` when the run goes on past it.
 const readRun = (text, start, reachEnd) => {
   let at = start;
   let letters = 0;
@@ -574,7 +588,8 @@ const readRun = (text, start, reachEnd) => {
     }
     at += length;
   }
-  return { start, end: at, letters, afterBreaks };
+  const longer = IS_BASE64_LETTER[text.charCodeAt(at)] === 1 || escapeLength(text, at) > 0;
+  return { start, end: at, letters, afterBreaks, longer };
 };
 
 // The length of the escape whose backslashes start at `at`, 0 when none starts there.

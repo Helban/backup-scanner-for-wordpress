@@ -28,6 +28,7 @@ EVERY_SENTENCE = """async ([language, variants]) => {
     plugins: 4, hosts: 2, entries: 70000, codes: 'U+202E', campaign: 'fake_backup_2026_11', fields: 'name size',
     localName: 'other.php', otherName: 'other.php', offset: 10, method: 99, error: 'TypeError', components: 2, kind: 'zip', reason: 'format',
     letters: 1024, key: 8, options: 2, seconds: 60, search: 'done', unsearched: 0, bytes: 8388608, decoded: 'MZ\\\\x90\\\\x00',
+    decodedBytes: 768, longer: 0, withheld: 0,
   };
   const sentences = [];
   for (const rule of RULES.keys()) {
@@ -80,7 +81,14 @@ VARIANTS = {
     "search": ["done", "time"],
     # What a zlib trial unpacked; the other files kept as base64 have no trial.
     "unpacked": ["<?php eval(", ""],
-    **{parameter: COUNTS for parameter in ["files", "phpFiles", "missing", "plugins", "hosts", "entries", "components", "options", "unsearched"]},
+    # A run of base64 in a row: whole or going on past the letters judged; a row of a table of
+    # user accounts, which is never quoted.
+    "longer": [0, 1],
+    "withheld": [0, 1],
+    **{
+        parameter: COUNTS
+        for parameter in ["files", "phpFiles", "missing", "plugins", "hosts", "entries", "components", "options", "unsearched", "letters", "decodedBytes"]
+    },
 }
 BROKEN_TEXT = ("undefined", "NaN", "[object", "null")
 

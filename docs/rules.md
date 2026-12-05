@@ -715,8 +715,12 @@ count with 1 to 8 backslashes in front of the `n`, `r` or `/`. Any other letter 
 backslash belongs to mysqldump's escape (`\0` for a NUL byte, `\Z`, `\t`), and so does an `n` or
 `r` after more than 8 backslashes. The run then starts behind it.
 
-Runs shorter than 32 letters are left alone. Of a longer run, the first 768 letters (576 bytes)
-are decoded, as many of them as lie in the run's first 1,015 characters. The run is decoded a
+A letter is one of the standard alphabet, `A-Z`, `a-z`, `0-9`, `+` and `/`. Any other character
+ends a run, the padding `=` included, so URL-safe base64 (`-`, `_`) and bcrypt's alphabet (`.`)
+come apart into shorter runs. Runs shorter than 32 letters (24 bytes) are left alone. Of a longer
+run, the first 768 letters (576 bytes) are decoded, as many of them as lie in the run's first
+1,015 characters. Each finding gives the number of letters it judged and of the bytes they decode
+to, and says when the run goes on past them. The run is decoded a
 second time from behind its first group of line breaks, within the same 1,015 characters. That is
 for mail: an attachment sits behind a header line that ends in letters (`filename=setup.exe`, a
 blank line, then the base64), and the two read as one run would decode out of step.
@@ -734,8 +738,10 @@ reads it back. Some honest text is zlib on purpose: a link to the Mermaid live e
 carries its diagram as `pako:` and zlib at level 9, and can get this finding too.
 
 Two bytes alone are a weak mark. Random base64 carries them once in 16,384 runs. Since WordPress
-6.8 a password hash, rehashed at its user's next login, ends in 53 random characters that the
-scanner often reads as one base64 run, one per account. Judged by the two bytes, the rule named 33
+6.8 a password hash, rehashed at its user's next login, ends in 53 random characters of bcrypt's
+alphabet, one hash per account. Of 20,000 hashes from PHP 8.4's `password_hash` (2026-12-05), the
+scanner read 31 % as one run of 53 letters; the `.` split the rest, and 61 % in all left a run of
+32 letters or more to judge. Judged by the two bytes, the rule named 33
 of a million random hashes (2026-11-25), so a shop with 10,000 accounts on the new hashes would
 have got this finding a bit over one time in four. So the 64 bytes behind the two are also
 unpacked as deflate, by the same inflater that unpacks a `.sql.gz`, and only what unpacks
@@ -840,6 +846,15 @@ a saved page or a screenshot of the result holds no row the visitor did not show
 report, masked by default, leaves them out of every finding about the database and keeps only their
 place; with masking off, it holds them as the page shows them after that click, and so does the box
 the page fills with the report when the browser refuses the clipboard. A new scan empties that box.
+A row of a table of user accounts is never quoted: a table whose name, after its prefix and `_`,
+is `users` or `usermeta`, in any letter case. Those tables hold password hashes, reset keys
+(`user_activation_key`, a time and a `$generic$` hash while a reset is pending) and session tokens,
+in whatever format a hasher plugin or a filter of WordPress picks, so the rule keys on the table
+and not on the shape of a hash. The finding keeps its table, its place and its size, and the page
+shows no button for it; the quote, the decoded bytes and what a trial unpacked never leave the
+worker, so no report holds them, masked or not. The reader does not split a row into its columns,
+so the whole row is left out. A row whose line names no table (an `UPDATE`, a name the reader does
+not take) is not told apart and keeps its quote behind the button.
 A masked report still names some values from a dump, though it quotes no row: a table's name, an option's name, script hosts, missing plugin folders and the site's own
 hosts.
 Masking also covers an address whose domain a quoted line cuts short.

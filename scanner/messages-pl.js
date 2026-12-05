@@ -186,7 +186,26 @@ const placeInDump = (params) => {
   const offset = params.get('offset') ?? 0;
   return offset === 0 ? 'w pierwszym bajcie zrzutu' : `${formatCount(offset)} B od początku zrzutu`;
 };
-const shownWork = (params) => ` Pierwszy taki ciąg base64 zaczyna się ${placeInDump(params)}.`;
+// What the scanner read there, in its own instrument: signs of the standard alphabet (database.js
+// BASE64_ALPHABET; any other sign ends a run) and the bytes they decode to.
+const STANDARD_BASE64 = 'standardowego base64 (A-Z, a-z, 0-9, + i /)';
+const lettersWord = (letters) => `${formatCount(letters)} ${plural(letters, { one: 'znak', few: 'znaki', many: 'znaków' })}`;
+const bytesWord = (bytes) => `${formatCount(bytes)} ${plural(bytes, { one: 'bajt', few: 'bajty', many: 'bajtów' })}`;
+const judgedRun = (params) => {
+  const letters = params.get('letters');
+  if (letters === undefined) return '.';
+  const bytes = bytesWord(params.get('decodedBytes') ?? 0);
+  return params.get('longer') === 1
+    ? `. Skaner sprawdził jego pierwsze ${lettersWord(letters)} ${STANDARD_BASE64}, czyli ${bytes} po zdekodowaniu, a sam ciąg jest dłuższy.`
+    : ` i ma ${lettersWord(letters)} ${STANDARD_BASE64}, czyli ${bytes} po zdekodowaniu.`;
+};
+// A finding in a table of user accounts (database.js USER_TABLE) carries no quote at all.
+const withheldNote = (params) => (
+  params.get('withheld') === 1
+    ? ' Ten wiersz leży w tabeli kont użytkowników, a tam mogą być hasze haseł, klucze do resetu hasła i tokeny sesji. Dlatego jego treść i bajty nie trafiają ani na stronę, ani do raportu.'
+    : ''
+);
+const shownWork = (params) => ` Pierwszy taki ciąg base64 zaczyna się ${placeInDump(params)}${judgedRun(params)}${withheldNote(params)}`;
 
 // Why the files of the core or of a plugin were not compared with wordpress.org. The same
 // reason has to fit "rdzeń" and "wtyczka", so none of them names the thing.
@@ -566,7 +585,7 @@ const FINDING_TEXT = new Map([
   )],
   ['db.compressed_not_checked', (params) => (
     `W tej kopii jest za dużo ciągów base64, które zaczynają się jak dane zlib (prób: ${formatCount(params.get('trials') ?? 0)}). `
-    + `Skaner przestał je sprawdzać i od tego miejsca nie szukał danych zlib w tym zrzucie. Pierwszy niesprawdzony ciąg zaczyna się ${placeInDump(params)}.`
+    + `Skaner przestał je sprawdzać i od tego miejsca nie szukał danych zlib w tym zrzucie. Pierwszy niesprawdzony ciąg zaczyna się ${placeInDump(params)}.${withheldNote(params)}`
   )],
   ['db.trials_not_resumed', (params) => (
     `Ten przebieg miał wznowić próby zlib od ciągu, na którym zatrzymał się poprzedni (zaczynał się ${placeInDump(params)}), ale ciągi przed tym miejscem nie zgadzają się z tymi z poprzedniego przebiegu. `

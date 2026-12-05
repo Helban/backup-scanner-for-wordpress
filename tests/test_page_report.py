@@ -394,12 +394,14 @@ def test_the_report_can_be_downloaded_as_json(scan, page, tmp_path):
     assert exported["verdict"] == "Do not run this copy."
 
 
-# A row whose base64 decodes to zlib, in a users table: the quote holds a login, and the decoded
-# bytes give back the rest of what the row keeps.
+# A row whose base64 decodes to zlib, in a comments table: the quote holds the author's login, and
+# the decoded bytes give back the rest of what the row keeps.
 ROW_WITH_A_LOGIN = (
-    b"INSERT INTO `wp_users` VALUES (2,'jsmith','"
+    b"INSERT INTO `wp_comments` VALUES (2,'jsmith','"
     + base64.b64encode(zlib.compress(b"<?php eval($_POST['x']);", 9)) + b"','jsmith');\n"
 )
+# The same row in the table of user accounts, which never gets quoted.
+ROW_IN_THE_USERS_TABLE = ROW_WITH_A_LOGIN.replace(b"`wp_comments`", b"`wp_users`")
 
 
 def downloaded_json(page: Page, tmp_path: Path) -> dict:
@@ -415,7 +417,8 @@ def test_a_masked_report_keeps_the_place_of_a_database_row_but_not_the_row(scan,
     scan(site_with_database(ROW_WITH_A_LOGIN)())
     copied = copy_report(page)
     [found] = [entry for entry in downloaded_json(page, tmp_path)["findings"] if entry["rule"] == "db.encoded_compressed"]
-    assert set(found["params"]) == {"table", "offset"}
+    # The size of the run is no part of the row and stays.
+    assert set(found["params"]) == {"table", "offset", "letters", "decodedBytes", "longer"}
     assert "jsmith" not in copied and "decoded:" not in copied and "unpacked:" not in copied
     assert "bytes into the dump" in copied
 
@@ -545,6 +548,23 @@ def test_a_masked_report_keeps_the_quoted_line_of_code(scan, page, tmp_path):
     scan(craft_zip([*site(), Member(MU_PLUGIN, code("exec($target);"))]))
     found = [entry["params"].get("excerpt") for entry in downloaded_json(page, tmp_path)["findings"] if entry["path"] == MU_PLUGIN]
     assert "exec($target);" in found
+
+
+def test_a_row_of_the_users_table_is_quoted_nowhere(scan, page, tmp_path):
+    """No button, nothing drawn, and with masking off the copied and downloaded reports still hold
+    the table and the place but no row and no bytes."""
+    page.add_init_script(CLIPBOARD_THAT_KEEPS)
+    scan(site_with_database(ROW_IN_THE_USERS_TABLE)())
+    assert page.locator('[data-scanner="findings"] .quote-toggle').count() == 0
+    assert "jsmith" not in drawn_page(page) and "\\xda" not in drawn_page(page)
+    assert "The row is in a table of user accounts" in page.text_content('[data-scanner="findings"]')
+    page.uncheck('[data-scanner="mask"]')
+    copied = copy_report(page)
+    assert "jsmith" not in copied and "decoded:" not in copied and "unpacked:" not in copied
+    [found] = [entry for entry in downloaded_json(page, tmp_path)["findings"] if entry["rule"] == "db.encoded_compressed"]
+    assert ROW_QUOTES & set(found["params"]) == set()
+    assert (found["params"]["table"], found["params"]["withheld"]) == ("wp_users", 1)
+    assert "jsmith" not in json.dumps(found)
 
 
 def test_an_unmasked_report_quotes_the_database_row(scan, page, tmp_path):

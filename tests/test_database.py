@@ -10,7 +10,7 @@ from samples import (
     DUMP_ENCODED_ARCHIVE, DUMP_ENCODED_CODE, DUMP_ENCODED_PROGRAM, DUMP_ENCODED_PROGRAM_IN_JSON, DUMP_ENCODED_PROGRAM_IN_MAIL,
     DUMP_EVAL, DUMP_ROWS, DUMP_ZLIB_BUDGET_SPENT,
     BLANKS_PAST_THE_HEAD, CLAIMED_NAME, LONG_OPTION_LETTERS, OPAQUE_LETTERS, OPTION_COLUMNS_INSERT, OPTION_RUN_LETTERS,
-    ROW_PHP_TEXT, ROW_PROGRAM_TEXT, SAMPLES_BY_NAME, UNCLAIMED_NAME,
+    ROW_PHP, ROW_PHP_TEXT, ROW_PROGRAM_TEXT, SAMPLES_BY_NAME, UNCLAIMED_NAME,
     ZLIB_BUDGET, dump_kept_as_base64, gzip_members, in_lines, letters, option_row, site_with_database,
 )
 from zipcraft import Member, craft_zip
@@ -136,10 +136,14 @@ EXPECTED = {
             # Up to 60 characters before the letters and 16 of them, the line going on both sides.
             "excerpt": "…" + DUMP[PROGRAM_AT - 60:PROGRAM_AT + 16].strip() + "…",
             "decoded": "MZ\\x90" + "\\x00" * 29 + "…",
+            # The whole program, escaped slashes counted as letters and line breaks skipped.
+            "letters": len(ROW_PROGRAM_TEXT), "decodedBytes": len(base64.b64decode(ROW_PROGRAM_TEXT)), "longer": 0,
         },
         "db.encoded_code": {
             "table": "wp_postmeta", "offset": CODE_AT, "excerpt": "(8,1,'_sample','" + ROW_PHP_TEXT.decode()[:16] + "…",
             "decoded": "<?php\\x0a// inert, a sample kept in…",
+            # The padding "=" is no letter of the alphabet, so the run ends before it.
+            "letters": len(ROW_PHP_TEXT.rstrip(b"=")), "decodedBytes": len(base64.b64decode(ROW_PHP_TEXT)), "longer": 0,
         },
     },
     "evalOfDecoded": True,
@@ -188,7 +192,7 @@ def test_outside_hosts_are_named_and_the_site_itself_is_not(scan):
 
 
 # What a finding about a file kept as base64 shows of its work; tested on its own below.
-SHOWN_WORK = {"offset", "excerpt", "decoded", "unpacked"}
+SHOWN_WORK = {"offset", "excerpt", "decoded", "unpacked", "letters", "decodedBytes", "longer"}
 
 
 def encoded_findings(scan, dump: bytes) -> list:
@@ -323,6 +327,65 @@ def test_bytes_outside_printable_ascii_are_shown_as_hex(scan):
     assert shown["decoded"] == "<?php ~\\x7f\\x5c \\x1f\\x22//" + "a" * (32 - 14) + "…"
 
 
+def run_of(php: bytes, after: bytes = b"');\n") -> bytes:
+    return b"INSERT INTO `wp_postmeta` VALUES (41,7,'_sample_payload','" + base64.b64encode(php) + after
+
+
+def judged(shown: dict) -> tuple:
+    return shown["letters"], shown["decodedBytes"], shown["longer"]
+
+
+# A run is told in letters of the standard alphabet and in the bytes they decode to: 39 bytes are
+# 52 letters; 40 bytes are 54 letters and the padding "==", which is no letter and ends the run.
+@pytest.mark.parametrize(("size", "expected"), [(39, (52, 39, 0)), (40, (54, 40, 0)), (576, (768, 576, 0))])
+def test_a_run_is_told_in_letters_and_in_decoded_bytes(size, expected, scan):
+    php = (b"<?php " + b"a" * size)[:size]
+    assert judged(encoded_params(scan, run_of(php), "db.encoded_code")) == expected
+
+
+def test_a_run_past_the_head_says_it_goes_on(scan):
+    """The head is 768 letters; the bytes are those of the head, not of the whole run."""
+    assert judged(encoded_params(scan, run_of(b"<?php " + b"a" * 2000), "db.encoded_code")) == (768, 576, 1)
+
+
+def test_an_escaped_line_break_right_after_the_head_goes_on_too(scan):
+    letters = base64.b64encode(b"<?php " + b"a" * 570) + b"\\r\\n" + base64.b64encode(b"more")
+    dump = b"INSERT INTO `wp_postmeta` VALUES (41,7,'_sample_payload','" + letters + b"');\n"
+    assert judged(encoded_params(scan, dump, "db.encoded_code")) == (768, 576, 1)
+
+
+def test_a_run_that_ends_the_dump_does_not_go_on(scan):
+    """No closing quote and no line break: the run's last letter is the dump's last byte."""
+    assert judged(encoded_params(scan, run_of(b"<?php " + b"a" * 570, after=b""), "db.encoded_code")) == (768, 576, 0)
+
+
+@pytest.mark.parametrize(("table", "withheld"), [
+    ("wp_users", True), ("abc_users", True), ("wp_usermeta", True), ("users", True), ("WP_USERS", True),
+    ("wp_options", False), ("wp_superusers", False), ("wp_users_log", False), ("wp_usermetadata", False),
+])
+def test_a_row_of_a_users_table_carries_no_quote(table, withheld, scan):
+    """The table of accounts and of their meta, under any prefix; a table that only ends in the
+    same letters, or a longer name, keeps its quote. Place and size stay either way."""
+    dump = run_of(ROW_PHP).replace(b"`wp_postmeta`", f"`{table}`".encode())
+    shown = encoded_params(scan, dump, "db.encoded_code")
+    quotes = {"excerpt", "decoded"} & set(shown)
+    assert (quotes == set(), shown.get("withheld")) == ((True, 1) if withheld else (False, None))
+    assert {"table", "offset", "letters", "decodedBytes", "longer"} <= set(shown)
+
+
+def test_a_zlib_row_of_the_users_table_shows_nothing_it_unpacked(scan):
+    dump = dump_kept_as_base64(zlib.compress(SHORT_LOADER, 9)).replace(b"`wp_options`", b"`wp_users`")
+    shown = encoded_params(scan, dump, "db.encoded_compressed")
+    assert {"excerpt", "decoded", "unpacked"} & set(shown) == set()
+    assert shown["withheld"] == 1
+
+
+def test_a_spent_budget_in_the_users_table_quotes_no_row(scan):
+    archive = site_with_database(DUMP_ZLIB_BUDGET_SPENT.replace(b"`wp_options`", b"`wp_users`"))()
+    [unchecked] = [entry["params"] for entry in findings_of(scan(archive), "db.compressed_not_checked")]
+    assert ("excerpt" in unchecked, unchecked["withheld"], unchecked["table"]) == (False, 1, "wp_users")
+
+
 # Each sentence about a file kept as base64 says where the first such row of the dump starts, and
 # keeps what it decodes to out of the sentence: that goes on lines of its own, which a masked report
 # leaves out.
@@ -344,6 +407,46 @@ def test_every_base64_sentence_says_where_and_nothing_of_the_bytes(language, pag
     assert [rule for rule, sentence in sentences.items() if "xda" in sentence or "secret" in sentence or "ROWQUOTE" in sentence] == []
     at_start = page.evaluate(SENTENCES_WITH_WORK, [language, 0])
     assert all(first_byte in sentence for sentence in at_start.values()), at_start
+
+
+SENTENCES_OF_A_RUN = """async ([language, extra]) => {
+  const { describeFinding } = await import(`/scanner/messages-${language}.js`);
+  const params = new Map(Object.entries({ table: 'wp_users', what: 'zip', offset: 0, trials: 1024, ...extra }));
+  const rules = ['db.encoded_program', 'db.encoded_code', 'db.encoded_archive', 'db.encoded_compressed', 'db.compressed_not_checked'];
+  return Object.fromEntries(rules.map((rule) => [rule, describeFinding({ rule, params })]));
+}"""
+RUN_WORDS = {
+    "en": {
+        "whole": "53 letters of standard base64 (A-Z, a-z, 0-9, + and /), 39 bytes once decoded.",
+        "longer": "The scanner judged its first 768 letters of standard base64 (A-Z, a-z, 0-9, + and /), 576 bytes once decoded, and the run goes on past them.",
+        "withheld": "The row is in a table of user accounts",
+    },
+    "pl": {
+        "whole": "i ma 53 znaki standardowego base64 (A-Z, a-z, 0-9, + i /), czyli 39 bajtów po zdekodowaniu.",
+        "longer": "Skaner sprawdził jego pierwsze 768 znaków standardowego base64 (A-Z, a-z, 0-9, + i /), czyli 576 bajtów po zdekodowaniu, a sam ciąg jest dłuższy.",
+        "withheld": "Ten wiersz leży w tabeli kont użytkowników",
+    },
+}
+JUDGED_RULES = ["db.encoded_program", "db.encoded_code", "db.encoded_archive", "db.encoded_compressed"]
+
+
+@pytest.mark.parametrize("language", ["en", "pl"])
+def test_a_sentence_names_the_alphabet_and_the_decoded_bytes(language, page, site_url):
+    """A spent budget judged no run, so it has no size to name."""
+    page.goto(site_url)
+    words = RUN_WORDS[language]
+    whole = page.evaluate(SENTENCES_OF_A_RUN, [language, {"letters": 53, "decodedBytes": 39, "longer": 0}])
+    longer = page.evaluate(SENTENCES_OF_A_RUN, [language, {"letters": 768, "decodedBytes": 576, "longer": 1}])
+    assert [rule for rule in JUDGED_RULES if words["whole"] not in whole[rule] or words["longer"] not in longer[rule]] == []
+    assert "base64 (" not in whole["db.compressed_not_checked"]
+    assert all(words["withheld"] not in sentence for sentence in whole.values())
+
+
+@pytest.mark.parametrize("language", ["en", "pl"])
+def test_every_sentence_of_a_users_table_row_says_why_it_quotes_nothing(language, page, site_url):
+    page.goto(site_url)
+    sentences = page.evaluate(SENTENCES_OF_A_RUN, [language, {"withheld": 1}])
+    assert [rule for rule, sentence in sentences.items() if RUN_WORDS[language]["withheld"] not in sentence] == []
 
 
 SHOWN_LINES = """async (language) => {

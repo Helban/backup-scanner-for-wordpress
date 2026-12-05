@@ -831,7 +831,8 @@ statement's, and lines that end in a lone carriage return, which the reader does
 ends. None of the dumps of mysqldump 8.4, mariadb-dump 11.4 and phpMyAdmin 5.2 read for this check
 (2026-12-05, each tool in many of its export settings) has either shape. A dump made of lines the
 walk passes over (empty lines, `VALUES` lines, `/**/`) reads up to about 4 times slower than rows
-of a line each (32 MB in Node, 2026-12-05).
+of a line each (32 MB in Node, 2026-12-05), and a dump of empty lines about 6 times slower than
+plain rows in Firefox.
 
 Each of these findings shows its work, so that the row can be found in the dump and checked by
 hand. It names the first such row of the dump only, like the finding itself. The sentence gives the

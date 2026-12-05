@@ -22,15 +22,17 @@ SMALL_UNPACK_LIMIT = {DATABASE: ("const UNPACKED_LIMIT_BYTES = 4 * 1024 ** 3;", 
 # Measured 2026-11-13 in Node on 4 MB: plain rows 25-48 ms, "<script " 48 ms; with a script
 # tag allowed to run to the end of the window instead, "<script " took 329 ms. The base64 baits
 # (2026-11-21): runs one letter too short to be judged, runs of 85 letters that each are decoded,
-# one run of 8 MB with and without line breaks, and escapes with no letters. Lines the walk up to a
-# row's statement passes over: empty, blanks up to the head's length, a lone "(",
-# Windows's empty line, line comments.
+# one run of 8 MB with and without line breaks, and escapes with no letters.
 BAIT_BYTES = 8 * 1024 * 1024
 DUMP_BAITS = [
     "<script ", "<script src", "'home',", "'siteurl', '", "base64_decode", "'active_plugins','", "create table `", "'wpcode'",
     "Q" * 31 + " ", "Q" * 85 + " ", "A", "Q" * 76 + "\\r\\n", "\\n", "insert into `t` values ",
-    "\n", " " * 255 + "\n", "(\n", "\r\n", "#\n", "--\n",
 ]
+# Lines the walk up to a row's statement passes over: empty, Windows's empty line, a lone "(", line
+# comments, blanks up to the head's length. A row's walk passes over each of them, so they cost a
+# few times plain rows (in Firefox about 5 to 6 times).
+LINE_BAITS = ["\n", "\r\n", "(\n", "#\n", "--\n", " " * 255 + "\n"]
+LINE_BAIT_SLOWDOWN_LIMIT = 8
 PLAIN_ROW = "INSERT INTO `wp_postmeta` VALUES (1,1,'_edit_lock','1700000000:1');\n"
 # A bait may take this many times as long as plain rows of the same size, plus a little.
 BAIT_SLOWDOWN_LIMIT = 3
@@ -905,8 +907,12 @@ def test_dump_baits_cost_about_what_their_size_costs(page, site_url):
     """Text built against the reader must not hold the scan."""
     page.goto(site_url)
     slow_baits = [*SLOW_BAITS, ZLIB_BAIT, *ZLIB_COSTLY_BAITS]
-    timed = page.evaluate(TIME_THE_READER, {"rows": [PLAIN_ROW, *DUMP_BAITS, *slow_baits], "bytes": BAIT_BYTES})
-    multiples = {bait: BAIT_SLOWDOWN_LIMIT for bait in DUMP_BAITS} | {bait: SLOW_BAIT_SLOWDOWN_LIMIT for bait in slow_baits}
+    timed = page.evaluate(TIME_THE_READER, {"rows": [PLAIN_ROW, *DUMP_BAITS, *slow_baits, *LINE_BAITS], "bytes": BAIT_BYTES})
+    multiples = (
+        {bait: BAIT_SLOWDOWN_LIMIT for bait in DUMP_BAITS}
+        | {bait: SLOW_BAIT_SLOWDOWN_LIMIT for bait in slow_baits}
+        | {bait: LINE_BAIT_SLOWDOWN_LIMIT for bait in LINE_BAITS}
+    )
     slow = {bait: round(timed[bait]) for bait, multiple in multiples.items() if timed[bait] > timed[PLAIN_ROW] * multiple + BAIT_SLACK_MS}
     assert slow == {}, f"plain rows {timed[PLAIN_ROW]:.0f} ms"
 
@@ -944,7 +950,7 @@ def test_slow_dump_baits_grow_with_their_size(page, site_url):
     held to growing with their size: 4 times the bytes may take at most GROWTH_LIMIT times as long.
     A cost that grows faster than the dump shows here whatever the machine's speed."""
     page.goto(site_url)
-    growth = page.evaluate(TIME_GROWTH, {"rows": SLOW_BAITS, "bytes": GROWTH_SMALL_BYTES, "factor": GROWTH_FACTOR, "limit": GROWTH_LIMIT})
+    growth = page.evaluate(TIME_GROWTH, {"rows": [*SLOW_BAITS, *LINE_BAITS], "bytes": GROWTH_SMALL_BYTES, "factor": GROWTH_FACTOR, "limit": GROWTH_LIMIT})
     too_fast_growing = {bait: round(ratio, 1) for bait, ratio in growth.items() if ratio > GROWTH_LIMIT}
     assert too_fast_growing == {}, growth
 

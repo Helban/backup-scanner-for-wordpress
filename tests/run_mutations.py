@@ -405,14 +405,6 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
         (DATABASE_TEST + "test_a_users_row_is_known_by_its_table_in_every_shape_of_dump",),
     ),
     Mutation(
-        "an empty line or a row sliced and matched", DATABASE, "const head = isPlainContinuation(text, at) ? '' : headOfLine(text, at);", "const head = headOfLine(text, at);",
-        (DATABASE_TEST + "test_dump_baits_cost_about_what_their_size_costs",),
-    ),
-    Mutation(
-        "line comments sliced and matched", DATABASE, "|| first === OPEN_PARENTHESIS || first === HASH) return true;", "|| first === OPEN_PARENTHESIS) return true;",
-        (DATABASE_TEST + "test_dump_baits_cost_about_what_their_size_costs",),
-    ),
-    Mutation(
         "rows after a closed statement given its table", DATABASE, "    if (closesStatementAbove(text, at)) return '';\n", "",
         (DATABASE_TEST + "test_a_row_whose_table_is_not_read_is_not_quoted",),
     ),

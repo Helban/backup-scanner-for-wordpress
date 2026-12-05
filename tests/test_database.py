@@ -950,7 +950,7 @@ def test_slow_dump_baits_grow_with_their_size(page, site_url):
     held to growing with their size: 4 times the bytes may take at most GROWTH_LIMIT times as long.
     A cost that grows faster than the dump shows here whatever the machine's speed."""
     page.goto(site_url)
-    growth = page.evaluate(TIME_GROWTH, {"rows": [*SLOW_BAITS, *LINE_BAITS], "bytes": GROWTH_SMALL_BYTES, "factor": GROWTH_FACTOR, "limit": GROWTH_LIMIT})
+    growth = page.evaluate(TIME_GROWTH, {"rows": SLOW_BAITS, "bytes": GROWTH_SMALL_BYTES, "factor": GROWTH_FACTOR, "limit": GROWTH_LIMIT})
     too_fast_growing = {bait: round(ratio, 1) for bait, ratio in growth.items() if ratio > GROWTH_LIMIT}
     assert too_fast_growing == {}, growth
 

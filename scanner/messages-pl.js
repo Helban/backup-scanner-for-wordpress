@@ -200,10 +200,10 @@ const judgedRun = (params) => {
     : ` i ma ${lettersWord(letters)} ${STANDARD_BASE64}, czyli ${bytes} po zdekodowaniu.`;
 };
 // Why a finding carries no quote at all (database.js withholdingOf): its row is in a table of
-// user accounts, or the dump does not say which table it is in.
+// user accounts, or the scanner could not read which table it is in.
 const WITHHELD_TEXT = new Map([
   ['users', ' Ten wiersz leży w tabeli kont użytkowników, a tam mogą być hasze haseł, klucze do resetu hasła i tokeny sesji. Dlatego jego treść i bajty nie trafiają ani na stronę, ani do raportu.'],
-  ['unnamed', ' Zrzut nie podaje, z której tabeli jest ten wiersz, a może to być tabela kont użytkowników. Dlatego jego treść i bajty nie trafiają ani na stronę, ani do raportu.'],
+  ['unnamed', ' Skaner nie odczytał, z której tabeli jest ten wiersz, a może to być tabela kont użytkowników. Dlatego jego treść i bajty nie trafiają ani na stronę, ani do raportu.'],
 ]);
 const withheldNote = (params) => WITHHELD_TEXT.get(params.get('withheld')) ?? '';
 const shownWork = (params) => ` Pierwszy taki ciąg base64 zaczyna się ${placeInDump(params)}${judgedRun(params)}${withheldNote(params)}`;

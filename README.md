@@ -103,12 +103,13 @@ and fails if the marker shows up in any request
   prefix) is never quoted at all, on the page or in any report: those tables hold password
   hashes, reset keys and session tokens in whatever format a hasher plugin picks, so the scanner
   keys on the table and not on the shape of a hash. Rows are not split into columns, so the whole
-  row is left out. Neither is a row whose table the dump does not name (an `UPDATE`, a name the
-  reader does not take), since it could be an account's. The table is read from the `INSERT` as
-  mysqldump, MariaDB's dump, UpdraftPlus, phpMyAdmin and Sequel Ace write it, names in backticks,
-  in double quotes or bare. Two known shapes still give the wrong table, and then the row is
-  quoted behind the button: a line holding two statements, and an unquoted name with a `-` in
-  it. Neither is a shape a dumper writes.
+  row is left out. Neither is a row whose table the scanner cannot read (an `UPDATE`, rows after
+  a statement closed with `;`, a name in a form the reader does not take), since it could be an
+  account's. The table is read from the `INSERT` as mysqldump, MariaDB's dump, UpdraftPlus,
+  phpMyAdmin and Sequel Ace write it, names in backticks, in double quotes or bare. Two known
+  shapes still give the wrong table, and then the row is quoted behind the button: a line
+  holding a statement and then an `INSERT`, and lines that end in a lone carriage return. None of
+  the dumps of mysqldump 8.4, mariadb-dump 11.4 and phpMyAdmin 5.2 read for this check has either.
   ([details](docs/rules.md#the-database))
 - Files from attacks described in public, matched by SHA-256 (`scanner/indicators.js`). The
   zip the original attack was sent in is on the list too, found in the copy or as the file you

@@ -180,10 +180,10 @@ const judgedRun = (params) => {
     : `: ${withNoun(letters, 'letter', 'letters')} of ${STANDARD_BASE64}, ${bytes} once decoded`;
 };
 // Why a finding carries no quote at all (database.js withholdingOf): its row is in a table of
-// user accounts, or the dump does not say which table it is in.
+// user accounts, or the scanner could not read which table it is in.
 const WITHHELD_TEXT = new Map([
   ['users', ' The row is in a table of user accounts, which can hold password hashes, reset keys and session tokens, so the scanner never shows that row or its bytes, on the page or in a report.'],
-  ['unnamed', ' The dump does not say which table the row is in, and it could be a table of user accounts, so the scanner never shows that row or its bytes, on the page or in a report.'],
+  ['unnamed', ' The scanner could not tell which table the row is in, and it could be a table of user accounts, so it never shows that row or its bytes, on the page or in a report.'],
 ]);
 const withheldNote = (params) => WITHHELD_TEXT.get(params.get('withheld')) ?? '';
 const shownWork = (params) => ` The first such base64 starts ${placeInDump(params)}${judgedRun(params)}.${withheldNote(params)}`;

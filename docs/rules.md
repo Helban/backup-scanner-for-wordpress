@@ -818,13 +818,20 @@ each row on a line of its own that starts with `(`, after spaces at most. Sequel
 `VALUES` on a line of its own and each row after its comma. The table is taken from the `INSERT`
 or `REPLACE` (with `IGNORE`, `LOW_PRIORITY` and the like) at the start of the row's line, or, for
 a line of rows, from the statement line above them, past lines of rows, a `VALUES` line, blank
-lines and comment lines. A name counts in backticks, in double quotes (`--compatible=ansi`) or
+lines and comment lines, but not past a line that ends in `;`: rows below such a line belong to no
+statement and give no table. A name counts in backticks, in double quotes (`--compatible=ansi`) or
 bare; for a name with its database in front, the table part counts. A line of any other statement
 (`UPDATE`, `CREATE`) gives no table, and neither does a name that is not letters, digits, `_` and
-`$`, up to 64 of them, nor the word `INTO` read where a name in another form stands. SQL quoted
-inside a row is not a statement. Two shapes give a wrong table: a line holding a statement and
-then an `INSERT`, which is read as the first statement's, and an unquoted name with a `-`, read
-up to it.
+`$`, up to 64 of them, a name followed by anything but a space, a tab, `(` or the line's end (a
+name with a `-`, a three-part name, a doubled quote inside the quotes), a name past the first 256
+characters of its line, or a word of the statement (`INTO`, `IGNORE`, `VALUES` and the like) read
+where a name in another form stands. SQL quoted inside a row is not a statement. Two shapes still
+give a wrong table: a line holding a statement and then an `INSERT`, read as the first
+statement's, and lines that end in a lone carriage return, which the reader does not take as line
+ends. None of the dumps of mysqldump 8.4, mariadb-dump 11.4 and phpMyAdmin 5.2 read for this check
+(2026-12-05, each tool in many of its export settings) has either shape. A dump made of lines the
+walk passes over (empty lines, `VALUES` lines, `/**/`) reads up to about 4 times slower than rows
+of a line each (32 MB in Node, 2026-12-05).
 
 Each of these findings shows its work, so that the row can be found in the dump and checked by
 hand. It names the first such row of the dump only, like the finding itself. The sentence gives the
@@ -859,9 +866,9 @@ A row of a table of user accounts is never quoted: a table whose name ends in `u
 `$generic$` hash while a reset is pending) and session tokens, in whatever format a hasher plugin
 or a filter of WordPress picks, so the rule keys on the table and not on the shape of a hash. A
 name that only ends the same way (`wp_superusers`) loses its quote too; one that goes on past those
-letters (`wp_users_log`) keeps it. A row whose table the dump does not name (an `UPDATE`, a name the
-reader does not take, see above) could be an account's, so it is not quoted either, and its sentence
-says why. The finding keeps its table, its place and its size, and the page shows no button for
+letters (`wp_users_log`) keeps it. A row whose table the reader cannot name (an `UPDATE`, rows after
+a closed statement, a name in a form it does not take, see above) could be an account's, so it is
+not quoted either, and its sentence says the scanner could not tell its table. The finding keeps its table, its place and its size, and the page shows no button for
 it; the quote, the decoded bytes and what a trial unpacked never leave the worker, so no report
 holds them, masked or not. The reader does not split a row into its columns, so the whole row is
 left out. This covers the quotes of the findings about files kept as base64. Other database

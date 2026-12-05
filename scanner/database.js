@@ -101,17 +101,26 @@ const ESCAPED_CHARACTER = 2;
 // LOW_PRIORITY words and a 64-character table name in backticks fit).
 const STATEMENT_HEAD = 256;
 // INSERT or REPLACE, its optional words, then the table with or without its database in front, each
-// name in backticks, in double quotes (ANSI_QUOTES) or bare.
+// name in backticks, in double quotes (ANSI_QUOTES) or bare. The name must end where a name ends
+// (white space, its column list, the line's end): a name read only up to a character the pattern
+// does not take would be another table's.
 const INSERT_STATEMENT = new RegExp(
   '^[ \\t]*(?:insert|replace)[ \\t]+(?:(?:low_priority|delayed|high_priority|ignore)[ \\t]+)*(?:into[ \\t]+)?'
-  + `(?:${IDENTIFIER}[ \\t]*\\.[ \\t]*)?(${IDENTIFIER})`,
+  + `(?:${IDENTIFIER}[ \\t]*\\.[ \\t]*)?(${IDENTIFIER})(?=[ \\t(]|\\r?$)`,
   'i',
 );
 const TABLE_NAME = /^[A-Za-z0-9_$]{1,64}$/;
 const NAME_QUOTES = /[`"]/g;
-// A word the statement's grammar takes, read as the name only when the real name is in a form the
+// Words of the statement's grammar, read as the name only when the real name is in a form the
 // pattern does not take.
-const INTO = 'into';
+const STATEMENT_WORDS = new Set(['into', 'ignore', 'low_priority', 'delayed', 'high_priority', 'values', 'value', 'set', 'select']);
+const LINE_FEED = 0x0a;
+const CARRIAGE_RETURN = 0x0d;
+const HASH = 0x23;
+const OPEN_PARENTHESIS = 0x28;
+const HYPHEN = 0x2d;
+const SEMICOLON = 0x3b;
+const HEAD_CUT = '\0';
 // The breaks of a run taken out before decoding; the backslashes of \/ go with the other
 // characters base64_decode skips.
 const ESCAPED_BREAK = /\\+[nr]/g;
@@ -150,7 +159,7 @@ const SHOWN_BYTES = 32;
 // Tables of user accounts hold password hashes, reset keys and session tokens, whatever format a
 // hasher filter picks, so a finding there names its table and place but never quotes the row or
 // its bytes, on the page or in a report. Told by the table, since rows are not split into columns;
-// any prefix, with or without "_". A row whose table the dump does not name could be one of them.
+// any prefix, with or without "_". A row whose table cannot be read could be one of them.
 const USER_TABLE = /(?:users|usermeta)$/i;
 const WITHHELD_USERS = 'users';
 const WITHHELD_UNNAMED = 'unnamed';
@@ -685,18 +694,44 @@ const lineStartOf = (text, at) => (at <= 0 ? 0 : text.lastIndexOf('\n', at - 1) 
 // inside a value, so a real one ends a statement or a row: mysqldump writes a statement with its
 // rows on one line, MariaDB's dump and UpdraftPlus a row per line starting with "(", Sequel Ace
 // its VALUES on a line of its own and each row after a comma (the forms option-rows.js reads).
-// Such lines, and blank and comment lines between them, are walked up to the statement. A line of
-// any other statement (CREATE, LOCK, UPDATE) holds no rows of a named table. A line before the
+// Such lines, and blank and comment lines between them, are walked up to the statement, unless a
+// line ending in ";" closes a statement first. A line of any other statement (CREATE, LOCK, UPDATE)
+// holds no rows of a named table. Whatever is not read as a named table is ''. A line before the
 // span was judged with an earlier piece: its table is `lineTable` ('' before the dump's first line).
 const tableOfLine = ({ text, span, lineTable }, lineStart) => {
   for (let at = lineStart; at >= span.from; at = at > 0 ? lineStartOf(text, at - 1) : -1) {
-    const head = text.slice(at, at + STATEMENT_HEAD).split('\n', 1)[0];
-    if (!continuesStatement(head)) return insertedTable(head);
+    const head = isPlainContinuation(text, at) ? '' : headOfLine(text, at);
+    if (head !== '' && !continuesStatement(head)) return insertedTable(head);
+    if (closesStatementAbove(text, at)) return '';
   }
   return lineTable;
 };
 
+// An empty line, a row and a line comment told by their first characters, so a dump made of them
+// costs no slice per line. Any other line is read by continuesStatement.
+const isPlainContinuation = (text, at) => {
+  const first = text.charCodeAt(at);
+  if (first === LINE_FEED || first === OPEN_PARENTHESIS || first === HASH) return true;
+  const second = text.charCodeAt(at + 1);
+  return (first === CARRIAGE_RETURN && second === LINE_FEED) || (first === HYPHEN && second === HYPHEN);
+};
+
+// The start of the line at `at`. A line longer than the head is cut with a character no name ends
+// at, so that a name the cut falls in is not read as a shorter one.
+const headOfLine = (text, at) => {
+  const line = text.slice(at, at + STATEMENT_HEAD + 1).split('\n', 1)[0];
+  return line.length > STATEMENT_HEAD ? `${line.slice(0, STATEMENT_HEAD)}${HEAD_CUT}` : line;
+};
+
 const continuesStatement = (head) => ROW_START.test(head) || VALUES_LINE.test(head) || COMMENT_LINE.test(head);
+
+// Whether the line above the one at `at` ends with ";". A line break inside a value is always
+// escaped, so such a line closes its statement, and the rows below it belong to none.
+const closesStatementAbove = (text, at) => {
+  let end = at - 2;
+  if (text.charCodeAt(end) === CARRIAGE_RETURN) end -= 1;
+  return text.charCodeAt(end) === SEMICOLON;
+};
 
 // The table an INSERT or REPLACE at the start of `head` writes to, the last part of a name with
 // its database in front, without its quotes; '' for any other statement or a name of other
@@ -705,7 +740,7 @@ const insertedTable = (head) => {
   const statement = INSERT_STATEMENT.exec(head);
   if (statement === null) return '';
   const name = statement[1].replace(NAME_QUOTES, '');
-  return TABLE_NAME.test(name) && name.toLowerCase() !== INTO ? name : '';
+  return TABLE_NAME.test(name) && !STATEMENT_WORDS.has(name.toLowerCase()) ? name : '';
 };
 
 // The serialized list is read from the quote that opens it to the quote that closes it; it

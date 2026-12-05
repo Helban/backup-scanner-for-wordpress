@@ -22,11 +22,14 @@ SMALL_UNPACK_LIMIT = {DATABASE: ("const UNPACKED_LIMIT_BYTES = 4 * 1024 ** 3;", 
 # Measured 2026-11-13 in Node on 4 MB: plain rows 25-48 ms, "<script " 48 ms; with a script
 # tag allowed to run to the end of the window instead, "<script " took 329 ms. The base64 baits
 # (2026-11-21): runs one letter too short to be judged, runs of 85 letters that each are decoded,
-# one run of 8 MB with and without line breaks, and escapes with no letters.
+# one run of 8 MB with and without line breaks, and escapes with no letters. Lines the walk up to a
+# row's statement passes over: empty, blanks up to the head's length, a lone "(",
+# Windows's empty line, line comments.
 BAIT_BYTES = 8 * 1024 * 1024
 DUMP_BAITS = [
     "<script ", "<script src", "'home',", "'siteurl', '", "base64_decode", "'active_plugins','", "create table `", "'wpcode'",
     "Q" * 31 + " ", "Q" * 85 + " ", "A", "Q" * 76 + "\\r\\n", "\\n", "insert into `t` values ",
+    "\n", " " * 255 + "\n", "(\n", "\r\n", "#\n", "--\n",
 ]
 PLAIN_ROW = "INSERT INTO `wp_postmeta` VALUES (1,1,'_edit_lock','1700000000:1');\n"
 # A bait may take this many times as long as plain rows of the same size, plus a little.
@@ -363,22 +366,39 @@ def test_an_escaped_line_break_right_after_the_head_goes_on_too(scan):
     assert judged(encoded_params(scan, dump, "db.encoded_code")) == (768, 576, 1)
 
 
+def test_an_escaped_slash_right_after_the_head_is_a_letter(scan):
+    letters = base64.b64encode(b"<?php " + b"a" * 570) + b"\\/"
+    dump = b"INSERT INTO `wp_postmeta` VALUES (41,7,'_sample_payload','" + letters + b"');\n"
+    assert judged(encoded_params(scan, dump, "db.encoded_code")) == (768, 576, 1)
+
+
+def test_letters_behind_more_than_two_breaks_are_not_looked_for(scan):
+    """The look past a head goes behind one or two escaped line breaks, as docs/rules.md says."""
+    letters = base64.b64encode(b"<?php " + b"a" * 570) + b"\\r\\n\\r" + base64.b64encode(b"more")
+    dump = b"INSERT INTO `wp_postmeta` VALUES (41,7,'_sample_payload','" + letters + b"');\n"
+    assert judged(encoded_params(scan, dump, "db.encoded_code")) == (768, 576, 0)
+
+
 # Runs that reach the edge of what a run is read to, with escapes of 8 backslashes every 20 letters
 # so that fewer than 768 letters fit before it, and an escape straddling the edge. Whether such a run
-# goes on must not depend on where the stream is cut. Edges near the reach and near the old one.
+# goes on must not depend on where the stream is cut. Edges around the reach, up to a reach one
+# escape too long, and near the old one; the deepest tail is the deepest look past a head (the
+# straddling escape, two breaks, then an escaped slash of 8 backslashes).
 DEEP_BREAK = "\\" * 8 + "n"
-REACH_EDGES = [980, 983, 986, 987, 988, 1006, 1010, 1013, 1014, 1015]
+DEEP_SLASH = "\\" * 8 + "/"
+REACH_EDGES = [*range(978, 997), 1006, 1010, 1013, 1014, 1015]
 LONG_PHP_LETTERS = base64.b64encode(b"<?php // inert " + b"a" * 3000).decode().rstrip("=")
 REACH_TAILS = [
     DEEP_BREAK + "\\\\n" + LONG_PHP_LETTERS[:40],
     DEEP_BREAK + DEEP_BREAK + LONG_PHP_LETTERS[:40],
     DEEP_BREAK + "\\n",
     DEEP_BREAK + "\\\\\\\\/" + LONG_PHP_LETTERS[:40],
+    DEEP_BREAK * 3 + DEEP_SLASH + LONG_PHP_LETTERS[:40],
 ]
 REACH_FILLER = "-- filler " + "x" * 1500 + "\n"
 REACH_ROW_START = "INSERT INTO `wp_postmeta` VALUES (41,7,'_sample_payload','"
 # Cuts every character over the stretch where a piece's end can fall short of the run's reach.
-REACH_CUT_WINDOW = range(850, 1150)
+REACH_CUT_WINDOW = range(960, 1100)
 
 
 def run_to_the_reach(edge: int, tail: str) -> str:
@@ -458,6 +478,10 @@ USERS_ROW_SHAPES = {
     "sequel ace": b"INSERT INTO `wp_users` (`ID`, `user_login`, `user_pass`, `display_name`)\nVALUES\n\t(1,'a','b','c'),\n\t" + USERS_ROW + b";\n",
     "rows after their comma": b"INSERT INTO `wp_users` VALUES\n(1,'a','b','c')\n," + USERS_ROW + b";\n",
     "comment line": b"INSERT INTO `wp_users` VALUES\n-- the accounts\n" + USERS_ROW + b";\n",
+    "hash comment line": b"INSERT INTO `wp_users` VALUES\n# the accounts\n" + USERS_ROW + b";\n",
+    "c comment line": b"INSERT INTO `wp_users` VALUES\n/* the accounts */\n" + USERS_ROW + b";\n",
+    "database of 64 characters in front": b"INSERT INTO `" + b"d" * 64 + b"`.`wp_users` VALUES " + USERS_ROW + b";\n",
+    "lower case": b"insert into wp_users values " + USERS_ROW + b";\n",
     "blank line": b"INSERT INTO `wp_users` VALUES\n\n" + USERS_ROW + b";\n",
     "blank line, windows line ends": b"INSERT INTO `wp_users` VALUES\r\n\r\n" + USERS_ROW + b";\r\n",
 }
@@ -477,11 +501,24 @@ def test_another_table_in_ansi_quotes_keeps_its_quote(scan):
 
 @pytest.mark.parametrize("statement", [
     b"INSERT INTO 'wp_users' VALUES ",
+    b"insert into 'wp_users' values ",
+    b"INSERT IGNORE 'wp_users' VALUES ",
+    b"REPLACE DELAYED [wp_users] VALUES ",
+    b"INSERT INTO caf\xc3\xa9_users VALUES ",
+    b'INSERT INTO "wp""users" VALUES ',
+    b"INSERT INTO def.site.wp_users VALUES ",
+    b"INSERT INTO my-site_users VALUES ",
+    b"INSERT INTO " + b" " * 240 + b"wp_users VALUES ",
+    b"INSERT into VALUES ",
+    b"INSERT INTO `wp_posts` VALUES (1,'a');\n\n",
+    b"INSERT INTO `wp_posts` VALUES (1,'a');\r\n-- the accounts\r\n",
     b"UPDATE `wp_users` SET user_pass=",
 ])
 def test_a_row_whose_table_is_not_read_is_not_quoted(statement, scan):
-    """A name in a form the reader does not take is never read as the word INTO, and a row whose
-    table is not named could be an account's, so it is not quoted either."""
+    """A name in a form the reader does not take is read as no table, never as a word of the
+    statement or as the part of the name before a character it does not take or before the end of
+    what is read of the line; rows after a statement closed with ";" belong to none; and a row whose
+    table is not read could be an account's, so it is not quoted either."""
     shown = encoded_params(scan, statement + USERS_ROW + b";\n", "db.encoded_code")
     assert (shown["table"], shown.get("withheld"), "excerpt" in shown, "decoded" in shown) == ("", "unnamed", False, False)
 
@@ -491,6 +528,12 @@ def test_a_zlib_row_of_the_users_table_shows_nothing_it_unpacked(scan):
     shown = encoded_params(scan, dump, "db.encoded_compressed")
     assert {"excerpt", "decoded", "unpacked"} & set(shown) == set()
     assert shown["withheld"] == "users"
+
+
+def test_a_zlib_row_of_an_unread_table_shows_nothing_it_unpacked(scan):
+    dump = dump_kept_as_base64(zlib.compress(SHORT_LOADER, 9)).replace(b"INSERT INTO `wp_options`", b"UPDATE `wp_options` SET x=")
+    shown = encoded_params(scan, dump, "db.encoded_compressed")
+    assert ({"excerpt", "decoded", "unpacked"} & set(shown), shown["withheld"]) == (set(), "unnamed")
 
 
 def test_a_spent_budget_in_the_users_table_quotes_no_row(scan):
@@ -534,14 +577,14 @@ RUN_WORDS = {
         "shortest": "32 letters of standard base64 (A-Z, a-z, 0-9, + and /), 24 bytes once decoded.",
         "longer": "The scanner judged its first 768 letters of standard base64 (A-Z, a-z, 0-9, + and /), 576 bytes once decoded, and the run goes on past them.",
         "users": "The row is in a table of user accounts",
-        "unnamed": "The dump does not say which table the row is in",
+        "unnamed": "The scanner could not tell which table the row is in",
     },
     "pl": {
         "whole": "i ma 53 znaki standardowego base64 (A-Z, a-z, 0-9, + i /), czyli 39 bajtów po zdekodowaniu.",
         "shortest": "i ma 32 znaki standardowego base64 (A-Z, a-z, 0-9, + i /), czyli 24 bajty po zdekodowaniu.",
         "longer": "Skaner sprawdził jego pierwsze 768 znaków standardowego base64 (A-Z, a-z, 0-9, + i /), czyli 576 bajtów po zdekodowaniu, a sam ciąg jest dłuższy.",
         "users": "Ten wiersz leży w tabeli kont użytkowników",
-        "unnamed": "Zrzut nie podaje, z której tabeli jest ten wiersz",
+        "unnamed": "Skaner nie odczytał, z której tabeli jest ten wiersz",
     },
 }
 JUDGED_RULES = ["db.encoded_program", "db.encoded_code", "db.encoded_archive", "db.encoded_compressed"]

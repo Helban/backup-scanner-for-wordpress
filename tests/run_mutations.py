@@ -377,7 +377,19 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
         (DATABASE_TEST + "test_a_row_whose_table_is_not_read_is_not_quoted", NO_TABLE_TEST),
     ),
     Mutation(
-        "INTO read as a table's name", DATABASE, " && name.toLowerCase() !== INTO", "",
+        "a word of the statement read as a table's name", DATABASE, " && !STATEMENT_WORDS.has(name.toLowerCase())", "",
+        (DATABASE_TEST + "test_a_row_whose_table_is_not_read_is_not_quoted",),
+    ),
+    Mutation(
+        "IGNORE read as a table's name", DATABASE, "new Set(['into', 'ignore', ", "new Set(['into', ",
+        (DATABASE_TEST + "test_a_row_whose_table_is_not_read_is_not_quoted",),
+    ),
+    Mutation(
+        "a statement word in capitals read as a table's name", DATABASE, "STATEMENT_WORDS.has(name.toLowerCase())", "STATEMENT_WORDS.has(name)",
+        (DATABASE_TEST + "test_a_row_whose_table_is_not_read_is_not_quoted",),
+    ),
+    Mutation(
+        "a name read up to a character it does not take", DATABASE, "(${IDENTIFIER})(?=[ \\\\t(]|\\\\r?$)`,", "(${IDENTIFIER})`,",
         (DATABASE_TEST + "test_a_row_whose_table_is_not_read_is_not_quoted",),
     ),
     Mutation(
@@ -385,8 +397,42 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
         (DATABASE_TEST + "test_a_users_row_is_known_by_its_table_in_every_shape_of_dump", DATABASE_TEST + "test_another_table_in_ansi_quotes_keeps_its_quote"),
     ),
     Mutation(
-        "a database in front read as the table", DATABASE, "+ `(?:${IDENTIFIER}[ \\\\t]*\\\\.[ \\\\t]*)?(${IDENTIFIER})`,", "+ `(${IDENTIFIER})`,",
+        "a database in front read as the table", DATABASE, "+ `(?:${IDENTIFIER}[ \\\\t]*\\\\.[ \\\\t]*)?(${IDENTIFIER})", "+ `(${IDENTIFIER})",
         (DATABASE_TEST + "test_a_users_row_is_known_by_its_table_in_every_shape_of_dump", TABLE_TEST),
+    ),
+    Mutation(
+        "a statement's head read too short for long names", DATABASE, "const STATEMENT_HEAD = 256;", "const STATEMENT_HEAD = 64;",
+        (DATABASE_TEST + "test_a_users_row_is_known_by_its_table_in_every_shape_of_dump",),
+    ),
+    Mutation(
+        "an empty line or a row sliced and matched", DATABASE, "const head = isPlainContinuation(text, at) ? '' : headOfLine(text, at);", "const head = headOfLine(text, at);",
+        (DATABASE_TEST + "test_dump_baits_cost_about_what_their_size_costs",),
+    ),
+    Mutation(
+        "line comments sliced and matched", DATABASE, "|| first === OPEN_PARENTHESIS || first === HASH) return true;", "|| first === OPEN_PARENTHESIS) return true;",
+        (DATABASE_TEST + "test_dump_baits_cost_about_what_their_size_costs",),
+    ),
+    Mutation(
+        "rows after a closed statement given its table", DATABASE, "    if (closesStatementAbove(text, at)) return '';\n", "",
+        (DATABASE_TEST + "test_a_row_whose_table_is_not_read_is_not_quoted",),
+    ),
+    Mutation(
+        "a closing line with a windows line end missed", DATABASE, "  if (text.charCodeAt(end) === CARRIAGE_RETURN) end -= 1;\n", "",
+        (DATABASE_TEST + "test_a_row_whose_table_is_not_read_is_not_quoted",),
+    ),
+    Mutation(
+        "a name cut by the head read as a shorter one", DATABASE, "? `${line.slice(0, STATEMENT_HEAD)}${HEAD_CUT}` : line;", "? line.slice(0, STATEMENT_HEAD) : line;",
+        (DATABASE_TEST + "test_a_row_whose_table_is_not_read_is_not_quoted",),
+    ),
+    Mutation(
+        "VALUES read as a table's name", DATABASE, "'high_priority', 'values', ", "'high_priority', ",
+        (DATABASE_TEST + "test_a_row_whose_table_is_not_read_is_not_quoted",),
+    ),
+    Mutation(
+        "what an unread table's row unpacked kept", DATABASE,
+        "for (const quote of ROW_QUOTES) delete kept[quote];",
+        "for (const quote of ROW_QUOTES) if (withheld === WITHHELD_USERS || quote !== 'unpacked') delete kept[quote];",
+        (DATABASE_TEST + "test_a_zlib_row_of_an_unread_table_shows_nothing_it_unpacked",),
     ),
     Mutation(
         "a VALUES line ends the walk to the statement", DATABASE, "ROW_START.test(head) || VALUES_LINE.test(head) || COMMENT_LINE.test(head)", "ROW_START.test(head) || COMMENT_LINE.test(head)",
@@ -401,7 +447,7 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
         (DATABASE_TEST + "test_a_users_row_is_known_by_its_table_in_every_shape_of_dump",),
     ),
     Mutation(
-        "a line's head read past its end", DATABASE, "text.slice(at, at + STATEMENT_HEAD).split('\\n', 1)[0];", "text.slice(at, at + STATEMENT_HEAD);",
+        "a line's head read past its end", DATABASE, "text.slice(at, at + STATEMENT_HEAD + 1).split('\\n', 1)[0];", "text.slice(at, at + STATEMENT_HEAD + 1);",
         (DATABASE_TEST + "test_a_users_row_is_known_by_its_table_in_every_shape_of_dump",),
     ),
     Mutation(
@@ -423,6 +469,19 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
     Mutation(
         "line breaks alone said to go on", DATABASE, "    next += length;\n  }\n  return false;\n};", "    next += length;\n  }\n  return true;\n};",
         (DATABASE_TEST + "test_line_breaks_that_only_end_the_value_do_not_go_on",),
+    ),
+    Mutation(
+        "letters looked for behind three breaks", DATABASE, "const BREAKS_LOOKED_PAST = 2;", "const BREAKS_LOOKED_PAST = 3;",
+        (DATABASE_TEST + "test_letters_behind_more_than_two_breaks_are_not_looked_for",),
+    ),
+    Mutation(
+        "an escaped slash after the head taken for a break", DATABASE, "    if (!isBreakLetter(text.charCodeAt(next + length - 1))) return true;\n", "",
+        (DATABASE_TEST + "test_an_escaped_slash_right_after_the_head_is_a_letter",),
+    ),
+    Mutation(
+        "room past the reach one escape short", DATABASE,
+        "const RUN_REACH = LOOKAHEAD - (BREAKS_LOOKED_PAST + 2) * ESCAPE_REACH;", "const RUN_REACH = LOOKAHEAD - (BREAKS_LOOKED_PAST + 1) * ESCAPE_REACH;",
+        (DATABASE_TEST + "test_a_run_at_the_reach_reads_the_same_wherever_the_stream_is_cut",),
     ),
     Mutation(
         "no room left past the reach to look for more letters", DATABASE,
@@ -964,7 +1023,7 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
     ),
     Mutation(
         "rows on lines of their own not carried", DATABASE,
-        "if (!continuesStatement(head)) return insertedTable(head);", "return insertedTable(head);", (CUT_TEST,),
+        "if (head !== '' && !continuesStatement(head)) return insertedTable(head);", "return insertedTable(head);", (CUT_TEST,),
     ),
     Mutation(
         "a line of another statement taken for rows", DATABASE,
@@ -972,8 +1031,8 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
     ),
     Mutation("REPLACE not read as an insert", DATABASE, "(?:insert|replace)[ \\\\t]+", "(?:insert)[ \\\\t]+", (TABLE_TEST,)),
     Mutation("IGNORE and its kin not read", DATABASE, "(?:(?:low_priority|delayed|high_priority|ignore)[ \\\\t]+)*", "", (TABLE_TEST,)),
-    Mutation("a table name without backticks not read", DATABASE, "?(${IDENTIFIER})`,", "?(\\`[^\\`]*\\`)`,", (TABLE_TEST,)),
-    Mutation("any name taken for a table", DATABASE, "return TABLE_NAME.test(name) && name.toLowerCase() !== INTO ? name : '';", "return name;", (NO_TABLE_TEST,)),
+    Mutation("a table name without backticks not read", DATABASE, "?(${IDENTIFIER})(?=", "?(\\`[^\\`]*\\`)(?=", (TABLE_TEST,)),
+    Mutation("any name taken for a table", DATABASE, "return TABLE_NAME.test(name) && !STATEMENT_WORDS.has(name.toLowerCase()) ? name : '';", "return name;", (NO_TABLE_TEST,)),
     Mutation(
         "the search jumps past the start of a run", DATABASE, "at = breaker >= 0 ? breaker + 1 :", "at = breaker >= 0 ? breaker + ENCODED_MIN_LENGTH :",
         (sample("database_encoded_program"), sample("database_encoded_code"), sample("database_encoded_archive")),
@@ -2282,7 +2341,7 @@ UNCLAIMED_OPTION_MUTATIONS: list[Mutation] = [
         (sample("database_unclaimed_option_updraftplus"),),
     ),
     Mutation(
-        "rows that start with their comma not read", OPTION_ROWS, "const ROW_START = /^[ \\t]*,?[ \\t]*\\(/;", "const ROW_START = /^[ \\t]*\\(/;",
+        "rows that start with their comma not read", OPTION_ROWS, "const ROW_START = /^[ \\t]*(?:,[ \\t]*)?\\(/;", "const ROW_START = /^[ \\t]*\\(/;",
         (sample("database_unclaimed_option_leading_comma"),),
     ),
     Mutation(
@@ -2726,11 +2785,11 @@ UNCLAIMED_OPTION_MUTATIONS: list[Mutation] = [
         (sample("database_unclaimed_option_comment_before_values"),),
     ),
     Mutation(
-        "a comma row after a blank not read", OPTION_ROWS, "const ROW_START = /^[ \\t]*,?[ \\t]*\\(/;", "const ROW_START = /^,?[ \\t]*\\(/;",
+        "a comma row after a blank not read", OPTION_ROWS, "const ROW_START = /^[ \\t]*(?:,[ \\t]*)?\\(/;", "const ROW_START = /^(?:,[ \\t]*)?\\(/;",
         (sample("database_unclaimed_option_rows_with_a_blank_around_the_comma"),),
     ),
     Mutation(
-        "a blank after a row's comma not read", OPTION_ROWS, "const ROW_START = /^[ \\t]*,?[ \\t]*\\(/;", "const ROW_START = /^[ \\t]*,?\\(/;",
+        "a blank after a row's comma not read", OPTION_ROWS, "const ROW_START = /^[ \\t]*(?:,[ \\t]*)?\\(/;", "const ROW_START = /^[ \\t]*(?:,)?\\(/;",
         (sample("database_unclaimed_option_rows_with_a_blank_around_the_comma"),),
     ),
     Mutation(

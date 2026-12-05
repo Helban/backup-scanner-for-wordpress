@@ -440,7 +440,7 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
     ),
     Mutation(
         "a comment or blank line ends the walk to the statement", DATABASE, "ROW_START.test(head) || VALUES_LINE.test(head) || COMMENT_LINE.test(head)", "ROW_START.test(head) || VALUES_LINE.test(head)",
-        (DATABASE_TEST + "test_a_users_row_is_known_by_its_table_in_every_shape_of_dump", CUT_TEST),
+        (DATABASE_TEST + "test_a_users_row_is_known_by_its_table_in_every_shape_of_dump",),
     ),
     Mutation(
         "a row after its comma ends the walk to the statement", DATABASE, "ROW_START.test(head) || VALUES_LINE.test(head)", "/^[ \\t]*\\(/.test(head) || VALUES_LINE.test(head)",
@@ -1027,7 +1027,8 @@ ENCODED_ROW_MUTATIONS: list[Mutation] = [
     ),
     Mutation(
         "a line of another statement taken for rows", DATABASE,
-        "const continuesStatement = (head) => ", "const continuesStatement = (head) => !/^[ \\t]*(?:insert|replace)/i.test(head) || ", (NO_TABLE_TEST,),
+        "const continuesStatement = (head) => ", "const continuesStatement = (head) => !/^[ \\t]*(?:insert|replace)/i.test(head) || ",
+        (DATABASE_TEST + "test_a_row_whose_table_is_not_read_is_not_quoted",),
     ),
     Mutation("REPLACE not read as an insert", DATABASE, "(?:insert|replace)[ \\\\t]+", "(?:insert)[ \\\\t]+", (TABLE_TEST,)),
     Mutation("IGNORE and its kin not read", DATABASE, "(?:(?:low_priority|delayed|high_priority|ignore)[ \\\\t]+)*", "", (TABLE_TEST,)),

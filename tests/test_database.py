@@ -513,6 +513,7 @@ def test_another_table_in_ansi_quotes_keeps_its_quote(scan):
     b"INSERT INTO `wp_posts` VALUES (1,'a');\n\n",
     b"INSERT INTO `wp_posts` VALUES (1,'a');\r\n-- the accounts\r\n",
     b"UPDATE `wp_users` SET user_pass=",
+    b"INSERT INTO `wp_posts` VALUES (1,'a')\nUPDATE `wp_users` SET user_pass=",
 ])
 def test_a_row_whose_table_is_not_read_is_not_quoted(statement, scan):
     """A name in a form the reader does not take is read as no table, never as a word of the
